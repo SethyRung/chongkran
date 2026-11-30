@@ -18,6 +18,7 @@ useHead({
 });
 
 const toast = useToast();
+const { destination, authPath } = useAuthDestination();
 const signUpEmail = useSignUp("email");
 
 const showPassword = ref(false);
@@ -29,19 +30,32 @@ const isSubmitting = computed(() => signUpEmail.status.value === "pending");
 
 const schema = z
   .object({
-    firstName: z.string().min(2, "First name must be at least 2 characters"),
-    lastName: z.string().min(2, "Last name must be at least 2 characters"),
-    email: z.email("Invalid email address"),
-    password: z.string().min(8, "Password must be at least 8 characters"),
-    confirmPassword: z.string().min(8, "Please confirm your password"),
+    firstName: z.string().min(2, {
+      error: ({ input }) =>
+        input === "" ? "Enter your first name." : "Use at least 2 characters for your first name.",
+    }),
+    lastName: z.string().min(2, {
+      error: ({ input }) =>
+        input === "" ? "Enter your last name." : "Use at least 2 characters for your last name.",
+    }),
+    email: authEmailSchema,
+    password: z.string().min(8, {
+      error: ({ input }) =>
+        input === "" ? "Create a password." : "Use at least 8 characters for your password.",
+    }),
+    confirmPassword: z.string().min(1, "Enter your password again."),
     terms: z.boolean().refine((v) => v === true, {
-      message: "You must agree to the Terms of Service and Privacy Policy",
+      message: "Check the box to accept the Terms of Service and Privacy Policy.",
     }),
   })
-  .refine((data) => data.password === data.confirmPassword, {
-    message: "Passwords do not match",
-    path: ["confirmPassword"],
-  });
+  .refine(
+    ({ password, confirmPassword }) =>
+      !password || !confirmPassword || password === confirmPassword,
+    {
+      message: "Enter the same password in both fields.",
+      path: ["confirmPassword"],
+    },
+  );
 
 type Schema = z.output<typeof schema>;
 
@@ -59,6 +73,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
 
   await signUpEmail.execute({
     email: data.email,
+    callbackURL: destination.value,
     password: data.password,
     name: `${data.firstName} ${data.lastName}`.trim(),
     ...({ firstName: data.firstName, lastName: data.lastName } as Record<string, unknown>),
@@ -73,18 +88,21 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
     icon: "i-lucide-check-circle",
   });
 
-  await navigateTo({
-    path: "/auth/verify-email",
-    query: { email: data.email },
-  });
+  await navigateTo(authPath("/auth/verify-email", { email: data.email }));
 }
 </script>
 
 <template>
   <div>
-    <header class="mb-8">
-      <h1 class="text-3xl font-semibold tracking-tight text-highlighted">Join Chongkran</h1>
-      <p class="mt-2 text-base text-muted">Create an account to save, plan, and share recipes.</p>
+    <header class="mb-7">
+      <h1
+        class="font-display font-normal leading-[1.02] uppercase text-5xl text-highlighted sm:text-6xl"
+      >
+        Create account
+      </h1>
+      <p class="mt-2 text-base text-muted">
+        Save your favorite recipes and plan what to cook next.
+      </p>
     </header>
 
     <UAlert
@@ -97,18 +115,14 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
       class="mb-6"
     />
 
-    <UForm :schema="schema" :state="state" class="space-y-5" @submit="onSubmit">
+    <UForm :schema="schema" :state="state" class="space-y-5" novalidate @submit="onSubmit">
       <div class="grid grid-cols-2 gap-3">
         <UFormField name="firstName" label="First name">
-          <UInput v-model="state.firstName" placeholder="Mali" size="lg" autocomplete="given-name">
-            <template #leading>
-              <UIcon name="i-lucide-user" class="size-4 text-muted" />
-            </template>
-          </UInput>
+          <UInput v-model="state.firstName" size="lg" autocomplete="given-name" />
         </UFormField>
 
         <UFormField name="lastName" label="Last name">
-          <UInput v-model="state.lastName" placeholder="Suk" size="lg" autocomplete="family-name" />
+          <UInput v-model="state.lastName" size="lg" autocomplete="family-name" />
         </UFormField>
       </div>
 
@@ -119,11 +133,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
           placeholder="you@example.com"
           size="lg"
           autocomplete="email"
-        >
-          <template #leading>
-            <UIcon name="i-lucide-mail" class="size-4 text-muted" />
-          </template>
-        </UInput>
+        />
       </UFormField>
 
       <UFormField name="password" label="Password">
@@ -133,20 +143,17 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
         <UInput
           v-model="state.password"
           :type="showPassword ? 'text' : 'password'"
-          placeholder="Choose a strong password"
           size="lg"
           autocomplete="new-password"
         >
-          <template #leading>
-            <UIcon name="i-lucide-lock" class="size-4 text-muted" />
-          </template>
           <template #trailing>
             <UButton
+              type="button"
               :icon="showPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              :title="showPassword ? 'Hide password' : 'Show password'"
               color="neutral"
               variant="ghost"
-              size="xs"
-              :aria-label="showPassword ? 'Hide password' : 'Show password'"
+              size="sm"
               @click="showPassword = !showPassword"
             />
           </template>
@@ -157,20 +164,19 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
         <UInput
           v-model="state.confirmPassword"
           :type="showConfirmPassword ? 'text' : 'password'"
-          placeholder="Repeat the password"
           size="lg"
           autocomplete="new-password"
         >
-          <template #leading>
-            <UIcon name="i-lucide-lock-keyhole" class="size-4 text-muted" />
-          </template>
           <template #trailing>
             <UButton
+              type="button"
               :icon="showConfirmPassword ? 'i-lucide-eye-off' : 'i-lucide-eye'"
+              :title="
+                showConfirmPassword ? 'Hide password confirmation' : 'Show password confirmation'
+              "
               color="neutral"
               variant="ghost"
-              size="xs"
-              :aria-label="showConfirmPassword ? 'Hide password' : 'Show password'"
+              size="sm"
               @click="showConfirmPassword = !showConfirmPassword"
             />
           </template>
@@ -180,24 +186,32 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
       <UFormField name="terms">
         <UCheckbox v-model="state.terms" color="primary">
           <template #label>
-            <span class="text-sm text-muted">
+            <span class="text-sm text-toned">
               I agree to the
-              <span class="text-primary">Terms of Service</span>
+              <span class="font-medium text-highlighted">Terms of Service</span>
               and
-              <span class="text-primary">Privacy Policy</span>.
+              <span class="font-medium text-highlighted">Privacy Policy</span>.
             </span>
           </template>
         </UCheckbox>
       </UFormField>
 
-      <UButton type="submit" label="Create account" size="lg" block :loading="isSubmitting" />
+      <UButton
+        type="submit"
+        label="Create account"
+        size="xl"
+        block
+        trailing-icon="i-lucide-arrow-right"
+        class="min-h-12 justify-between font-semibold text-ink-950"
+        :loading="isSubmitting"
+      />
     </UForm>
 
-    <p class="mt-8 text-sm text-muted text-center">
+    <p class="mt-6 border-t border-default pt-5 text-sm text-toned">
       Already have an account?
       <NuxtLink
-        to="/auth/login"
-        class="text-primary font-medium hover:underline underline-offset-2"
+        :to="authPath('/auth/login')"
+        class="font-semibold text-highlighted underline underline-offset-4 hover:text-toned"
       >
         Sign in
       </NuxtLink>

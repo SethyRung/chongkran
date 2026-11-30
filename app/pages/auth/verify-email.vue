@@ -1,107 +1,98 @@
 <script setup lang="ts">
-definePageMeta({
-  layout: "auth",
-});
+import type { FormSubmitEvent } from "@nuxt/ui";
+import { z } from "zod";
 
-useHead({
-  title: "Verify email · Chongkran",
-  meta: [
-    {
-      name: "description",
-      content: "Confirm your email address to finish setting up your Chongkran account.",
-    },
-  ],
-});
+definePageMeta({ layout: "auth" });
+
+useSeoMeta({ title: "Verify email · Chongkran" });
 
 const route = useRoute();
+const client = useAuthClient();
+const { destination, authPath } = useAuthDestination();
+const schema = z.object({ email: authEmailSchema });
+const state = reactive({ email: typeof route.query.email === "string" ? route.query.email : "" });
+const loading = ref(false);
+const sent = ref(false);
+const error = ref("");
+const lastSent = ref(0);
+const timestamp = ref(Date.now());
+useIntervalFn(() => (timestamp.value = Date.now()), 1000);
+const cooldown = computed(() =>
+  Math.max(0, Math.ceil((lastSent.value + 30_000 - timestamp.value) / 1000)),
+);
 
-const email = computed(() => {
-  const raw = route.query.email;
-  return typeof raw === "string" ? raw : "";
-});
-
-const resent = ref(false);
-const resending = ref(false);
-const errorMessage = ref<string | null>(null);
-
-async function resend() {
-  if (!email.value || resending.value) return;
-  resending.value = true;
-  errorMessage.value = null;
+async function resend({ data }: FormSubmitEvent<z.output<typeof schema>>) {
+  if (loading.value || cooldown.value) return;
+  loading.value = true;
+  error.value = "";
   try {
-    const client = useAuthClient();
-    await client?.sendVerificationEmail({
-      email: email.value,
-      callbackURL: "/",
+    const result = await client?.sendVerificationEmail({
+      email: data.email,
+      callbackURL: destination.value,
     });
-    resent.value = true;
-  } catch (error) {
-    errorMessage.value =
-      error instanceof Error ? error.message : "Could not resend the verification email.";
+    if (!result || result.error)
+      throw new Error(result?.error?.message ?? "Couldn’t send a verification email.");
+    sent.value = true;
+    lastSent.value = Date.now();
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : "Couldn’t send a verification email.";
   } finally {
-    resending.value = false;
+    loading.value = false;
   }
 }
 </script>
 
 <template>
-  <div class="text-center py-4">
-    <div
-      class="mx-auto size-16 rounded-full bg-primary-50 dark:bg-primary-950/40 flex items-center justify-center mb-6"
-    >
-      <UIcon
-        :name="email ? 'i-lucide-mail-check' : 'i-lucide-mail-question'"
-        class="size-8 text-primary"
+  <div>
+    <header class="mb-7 border-b border-default pb-5">
+      <h1
+        class="font-display font-normal leading-[1.02] uppercase text-5xl text-highlighted sm:text-6xl"
+      >
+        Verify email
+      </h1>
+      <p class="mt-2 text-base text-muted">Open the link in your email to verify your account.</p>
+    </header>
+    <UForm :schema="schema" :state="state" class="space-y-5" novalidate @submit="resend">
+      <UAlert v-if="error" :title="error" color="error" variant="soft" />
+      <UAlert
+        v-else-if="sent"
+        title="Check your inbox"
+        description="A new verification link is on its way."
+        color="success"
+        variant="soft"
       />
-    </div>
-
-    <h1 class="text-3xl font-semibold tracking-tight text-highlighted">
-      {{ email ? "Check your inbox" : "Verify your email" }}
-    </h1>
-
-    <p class="mt-3 text-base text-muted leading-relaxed">
-      <template v-if="email">
-        We sent a verification link to
-        <span class="font-medium text-default break-all">{{ email }}</span>. Open it to finish
-        setting up your account.
-      </template>
-      <template v-else>
-        We sent you a verification link when you signed up. Open it to finish setting up your
-        account.
-      </template>
-    </p>
-
-    <UAlert
-      v-if="errorMessage"
-      color="error"
-      variant="subtle"
-      :title="errorMessage"
-      icon="i-lucide-alert-circle"
-      class="mt-6 text-left"
-    />
-
-    <UAlert
-      v-else-if="resent"
-      color="success"
-      variant="subtle"
-      title="Email sent"
-      description="A fresh verification link is on its way. Give it a minute to arrive."
-      icon="i-lucide-check-circle"
-      class="mt-6 text-left"
-    />
-
-    <div class="mt-8 flex flex-col items-center gap-3">
+      <UFormField name="email" label="Email" required>
+        <UInput
+          v-model="state.email"
+          type="email"
+          placeholder="you@example.com"
+          size="lg"
+          autocomplete="email"
+          required
+        />
+      </UFormField>
       <UButton
-        v-if="email"
-        :label="resent ? 'Resend again' : 'Resend verification email'"
-        size="lg"
-        :loading="resending"
-        :disabled="resending || resent"
-        @click="resend"
+        type="submit"
+        :label="cooldown ? `Resend in ${cooldown}s` : 'Resend email'"
+        block
+        size="xl"
+        trailing-icon="i-lucide-arrow-right"
+        class="min-h-12 justify-between font-semibold text-ink-950"
+        :disabled="!!cooldown"
+        :loading="loading"
       />
-      <NuxtLink to="/auth/login" class="text-sm text-muted hover:text-default transition-colors">
-        ← Back to sign in
-      </NuxtLink>
+    </UForm>
+    <div class="mt-6 flex flex-wrap justify-between gap-3 border-t border-default pt-5 text-sm">
+      <NuxtLink
+        :to="authPath('/auth/register')"
+        class="font-semibold text-highlighted underline underline-offset-4 hover:text-toned"
+        >Use a different email</NuxtLink
+      >
+      <NuxtLink
+        :to="authPath('/auth/login')"
+        class="font-semibold text-highlighted underline underline-offset-4 hover:text-toned"
+        >Back to sign in</NuxtLink
+      >
     </div>
   </div>
 </template>

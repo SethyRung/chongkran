@@ -9,6 +9,10 @@ interface FriendlyError {
 }
 
 const ERROR_MAP: Record<string, FriendlyError> = {
+  INVALID_EMAIL_OR_PASSWORD: {
+    title: "Email or password didn’t match",
+    description: "Check your email and password, or use Forgot password? to reset it.",
+  },
   INVALID_PASSWORD: {
     title: "Incorrect password",
     description:

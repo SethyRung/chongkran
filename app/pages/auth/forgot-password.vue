@@ -17,12 +17,14 @@ useHead({
   ],
 });
 
+const { authPath } = useAuthDestination();
+const router = useRouter();
 const submitted = ref(false);
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
 
 const schema = z.object({
-  email: z.email("Invalid email address"),
+  email: authEmailSchema,
 });
 
 type Schema = z.output<typeof schema>;
@@ -38,11 +40,13 @@ async function onSubmit(event: FormSubmitEvent<Schema>) {
 
   try {
     const client = useAuthClient();
-    await client?.requestPasswordReset({
+    const result = await client?.requestPasswordReset({
       email: data.email,
-      redirectTo: "/auth/reset-password",
+      redirectTo: router.resolve(authPath("/auth/reset-password")).fullPath,
     });
 
+    if (!result || result.error)
+      throw new Error(result?.error?.message ?? "Could not send the reset link.");
     submitted.value = true;
   } catch (error) {
     errorMessage.value =
@@ -62,9 +66,11 @@ function tryAnother() {
 <template>
   <div>
     <template v-if="!submitted">
-      <header class="mb-8">
-        <h1 class="text-3xl font-semibold tracking-tight text-highlighted">
-          Forgot your password?
+      <header class="mb-7 border-b border-default pb-5">
+        <h1
+          class="font-display font-normal leading-[1.02] uppercase text-5xl text-highlighted sm:text-6xl"
+        >
+          Reset password
         </h1>
         <p class="mt-2 text-base text-muted">
           Enter your email and we'll send you a link to choose a new password.
@@ -80,7 +86,7 @@ function tryAnother() {
         class="mb-6"
       />
 
-      <UForm :schema="schema" :state="state" class="space-y-5" @submit="onSubmit">
+      <UForm :schema="schema" :state="state" class="space-y-5" novalidate @submit="onSubmit">
         <UFormField name="email" label="Email">
           <UInput
             v-model="state.email"
@@ -88,24 +94,30 @@ function tryAnother() {
             placeholder="you@example.com"
             size="lg"
             autocomplete="email"
-          >
-            <template #leading>
-              <UIcon name="i-lucide-mail" class="size-4 text-muted" />
-            </template>
-          </UInput>
+          />
         </UFormField>
 
-        <UButton type="submit" label="Send reset link" size="lg" block :loading="loading" />
+        <UButton
+          type="submit"
+          label="Send reset link"
+          size="xl"
+          block
+          trailing-icon="i-lucide-arrow-right"
+          class="min-h-12 justify-between font-semibold text-ink-950"
+          :loading="loading"
+        />
       </UForm>
     </template>
 
-    <div v-else class="text-center py-4">
-      <div
-        class="mx-auto size-16 rounded-full bg-primary-50 dark:bg-primary-950/40 flex items-center justify-center mb-6"
-      >
-        <UIcon name="i-lucide-mail-check" class="size-8 text-primary" />
+    <div v-else>
+      <div class="mb-5 grid size-12 place-items-center rounded-md bg-primary/20 text-highlighted">
+        <UIcon name="i-lucide-mail-check" class="size-6" />
       </div>
-      <h2 class="text-2xl font-semibold tracking-tight text-highlighted">Check your inbox</h2>
+      <h1
+        class="font-display font-normal leading-[1.02] uppercase text-5xl text-highlighted sm:text-6xl"
+      >
+        Check your inbox
+      </h1>
       <p class="mt-3 text-base text-muted leading-relaxed">
         We sent a reset link to
         <span class="font-medium text-default break-all">{{ state.email }}</span>. The link expires
@@ -114,17 +126,17 @@ function tryAnother() {
       <UButton
         label="Try another email"
         color="neutral"
-        variant="ghost"
+        variant="outline"
         size="md"
-        class="mt-8"
+        class="mt-6"
         @click="tryAnother"
       />
     </div>
 
-    <p class="mt-10 text-sm text-muted text-center">
+    <p class="mt-6 border-t border-default pt-5 text-sm">
       <NuxtLink
-        to="/auth/login"
-        class="inline-flex items-center gap-1.5 text-default hover:text-primary transition-colors"
+        :to="authPath('/auth/login')"
+        class="inline-flex items-center gap-1.5 font-semibold text-highlighted underline underline-offset-4 hover:text-toned"
       >
         <UIcon name="i-lucide-arrow-left" class="size-4" />
         Back to sign in
