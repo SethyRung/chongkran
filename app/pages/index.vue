@@ -42,7 +42,7 @@ function submitSearch(search: string) {
               <span data-intro-heading class="block">Cooking?</span>
             </span>
           </h1>
-          <RecipeSearch hero data-intro-detail @search="submitSearch" />
+          <RecipeSearch data-intro-detail @search="submitSearch" />
         </div>
 
         <figure
