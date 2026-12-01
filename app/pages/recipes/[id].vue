@@ -1,77 +1,120 @@
 <script lang="ts" setup>
 import type { RecipeResponse } from "#shared/types";
+import { gsap } from "gsap";
+import { SplitText } from "gsap/SplitText";
 
 const route = useRoute();
 const recipeId = computed(() => route.params.id as string);
-const { user, fetchSession } = useUserSession();
+const title = useTemplateRef<HTMLHeadingElement>("recipe-title");
+const animateTitle = import.meta.client && !useNuxtApp().isHydrating;
+const transitioningRecipe = useRecipePhotoTransition();
+const { user } = useUserSession();
 const toast = useToast();
 
-const { data: recipeRes, refresh } = await useFetch<ApiResponse<RecipeResponse>>(
-  `/api/recipes/${recipeId.value}`,
-  {
-    lazy: true,
-  },
-);
+const {
+  data: recipeRes,
+  status,
+  refresh,
+} = await useFetch<ApiResponse<RecipeResponse>>(() => `/api/recipes/${recipeId.value}`);
+const recipe = computed(() => recipeRes.value?.data);
+const { isSaved, loading: saveLoading, toggle: toggleSave } = useRecipeFavorite(recipeId);
 
-const recipe = computed<RecipeResponse | null>(() => {
-  if (recipeRes.value?.status.code === ApiResponseCode.Success) {
-    return recipeRes.value.data;
-  }
-  return null;
-});
+const multiplier = ref(1);
+const checked = ref<number[]>([]);
+const cooking = ref(false);
 
-const { data: favoriteCheck, refresh: refreshFavorite } = await useFetch<
-  ApiResponse<{ isFavorite: boolean }>
->(`/api/favorites/${recipeId.value}/check`, {
-  lazy: true,
-});
+if (animateTitle) {
+  const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  gsap.registerPlugin(SplitText);
 
-async function refreshUser() {
-  try {
-    await fetchSession({ force: true });
-  } catch {}
+  watch(
+    [title, reducedMotion],
+    ([heading, reduce], [previousHeading], onCleanup) => {
+      if (!heading || reduce || heading === previousHeading) return;
+
+      const split = SplitText.create(heading, {
+        type: "lines",
+        mask: "lines",
+        tag: "span",
+        autoSplit: true,
+        onSplit(text) {
+          gsap.set([...text.lines, ...text.masks], { display: "block" });
+          return gsap.from(text.lines, {
+            yPercent: 100,
+            duration: 0.48,
+            stagger: 0.09,
+            ease: "power3.out",
+            onComplete: () => text.revert(),
+          });
+        },
+      });
+      onCleanup(() => split.revert());
+    },
+    { flush: "post" },
+  );
 }
 
-const category = computed(() => {
-  if (!recipe.value) return null;
-  if (typeof recipe.value.category === "string") return null;
-  return recipe.value.category;
+onMounted(() => {
+  watch(
+    recipeId,
+    () => {
+      const quantity = Number(route.query.quantity);
+      multiplier.value =
+        Number.isInteger(quantity) && quantity >= 1 && quantity <= 10 ? quantity : 1;
+      checked.value = [];
+      cooking.value = route.query.cook === "1" && !!recipe.value?.steps.length;
+    },
+    { immediate: true },
+  );
+
+  watch(
+    () => [recipe.value?.id, user.value?.id],
+    async ([id, userId]) => {
+      if (!id || !userId || recipe.value?.status !== "approved") return;
+      try {
+        await $fetch(`/api/recipes/${id}/view`, { method: "PUT" });
+      } catch {
+        // A view counter failure must not interrupt cooking.
+      }
+    },
+    { immediate: true },
+  );
 });
 
-const difficultyColor = computed(() => {
-  switch (recipe.value?.difficulty) {
-    case "easy":
-      return "success";
-    case "medium":
-      return "warning";
-    case "hard":
-      return "error";
-    default:
-      return "neutral";
-  }
-});
+useSeoMeta({ title: () => `${recipe.value?.title ?? "Recipe"} · Chongkran` });
+
+const recipeCategory = computed(() => recipe.value?.category);
+const categoryId = computed(() =>
+  typeof recipeCategory.value === "string" ? recipeCategory.value : "",
+);
+const { data: categoryDetails } = await useLazyAsyncData(
+  () => `recipe-category:${categoryId.value}`,
+  async () => {
+    const id = categoryId.value;
+    if (!id) return {};
+    const result = await $fetch(`/api/categories/${encodeURIComponent(id)}`);
+    return { category: result.data };
+  },
+);
+const category = computed(() =>
+  typeof recipeCategory.value === "string" ? categoryDetails.value?.category : recipeCategory.value,
+);
 
 const formattedCookTime = computed(() => {
   if (!recipe.value) return "";
   const time = recipe.value.cookTime;
-  if (time < 60) return `${time} minutes`;
+  if (time < 60) return `${time} min`;
   const hours = Math.floor(time / 60);
   const mins = time % 60;
-  return mins > 0
-    ? `${hours} hour${hours > 1 ? "s" : ""} ${mins} min`
-    : `${hours} hour${hours > 1 ? "s" : ""}`;
+  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
 });
-
-const formattedDate = computed(() => formatDateLong(recipe.value?.createdAt));
 
 const isLiked = computed(() => {
   if (!user.value || !recipe.value) return false;
   return recipe.value.likedUserIds?.includes(user.value.id) ?? false;
 });
-const isSaved = computed(() => favoriteCheck.value?.data?.isFavorite ?? false);
 
 const likeLoading = ref(false);
-const saveLoading = ref(false);
 
 async function toggleLike() {
   if (!recipe.value || !user.value) {
@@ -108,46 +151,6 @@ async function toggleLike() {
     });
   } finally {
     likeLoading.value = false;
-  }
-}
-
-async function toggleSave() {
-  if (!recipe.value || !user.value) {
-    toast.add({
-      title: "Please log in to save this recipe",
-      color: "warning",
-      icon: "i-lucide-log-in",
-    });
-    return;
-  }
-
-  try {
-    saveLoading.value = true;
-
-    if (isSaved.value) {
-      await $fetch<ApiResponse<string>>(`/api/favorites/${recipe.value.id}`, {
-        method: "DELETE",
-      });
-    } else {
-      await $fetch<ApiResponse<string>>(`/api/favorites/${recipe.value.id}`, {
-        method: "POST",
-      });
-    }
-
-    await refreshFavorite();
-    toast.add({
-      title: isSaved.value ? "Recipe saved" : "Recipe removed from favorites",
-      color: "success",
-      icon: "i-lucide-bookmark",
-    });
-  } catch {
-    toast.add({
-      title: "Failed to update favorite",
-      color: "error",
-      icon: "i-lucide-alert-circle",
-    });
-  } finally {
-    saveLoading.value = false;
   }
 }
 
@@ -192,179 +195,171 @@ async function copyToClipboard(url: string) {
 </script>
 
 <template>
-  <UPage class="pb-16">
-    <div v-if="recipe" class="relative h-64 md:h-96 w-full mb-8">
-      <img :src="recipe.image" :alt="recipe.title" class="w-full h-full object-cover" />
-      <div class="absolute inset-0 bg-linear-to-t from-black/60 to-transparent" />
-      <UContainer class="absolute bottom-0 left-0 right-0 pb-6">
-        <UBadge :color="difficultyColor" class="capitalize mb-3">
-          {{ recipe.difficulty }}
-        </UBadge>
-        <h1 class="text-3xl md:text-4xl font-bold text-white mb-2">
-          {{ recipe.title }}
-        </h1>
-        <div class="flex flex-wrap items-center gap-4 text-white/90">
-          <span class="flex items-center gap-1">
-            <UIcon name="i-lucide-clock" class="size-5" />
-            {{ formattedCookTime }}
-          </span>
-          <span class="flex items-center gap-1">
-            <UIcon name="i-lucide-heart" class="size-5" />
-            {{ recipe.likes || 0 }} likes
-          </span>
-          <span class="flex items-center gap-1">
-            <UIcon name="i-lucide-eye" class="size-5" />
-            {{ recipe.views }} views
-          </span>
+  <div v-if="recipe" class="bg-default light:bg-cream-200">
+    <section class="relative isolate overflow-hidden bg-ink-950 text-cream-200">
+      <UContainer class="lg:flex lg:min-h-88 lg:flex-col lg:justify-center lg:py-8">
+        <div class="py-5 lg:py-0" :class="{ 'lg:w-[41%]': recipe.image }">
+          <UBreadcrumb
+            :items="[
+              { label: 'Recipes', to: '/recipes' },
+              ...(category ? [{ label: category.name, to: `/categories/${category.id}` }] : []),
+            ]"
+            :ui="{
+              link: 'text-cream-200 underline underline-offset-4 hover:text-white',
+              separatorIcon: 'text-cream-400',
+            }"
+            class="mb-3"
+          />
+          <h1
+            :key="recipe.title"
+            ref="recipe-title"
+            class="font-display text-[clamp(2.75rem,11vw,4.5rem)] leading-[1.03] font-normal uppercase wrap-anywhere lg:text-[clamp(4.5rem,6.3vw,7rem)]"
+          >
+            {{ recipe.title }}
+          </h1>
+          <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm sm:text-base">
+            <span v-if="recipe.authorName" class="inline-flex items-center gap-1.5">
+              <UIcon name="i-lucide-user-round" class="size-4 shrink-0" />
+              {{ recipe.authorName }}
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5"
+              :class="{ 'border-s border-cream-200/35 ps-3': recipe.authorName }"
+            >
+              <UIcon name="i-lucide-clock" class="size-4" /> {{ formattedCookTime }}
+            </span>
+            <span
+              class="inline-flex items-center gap-1.5 border-s border-cream-200/35 ps-3 capitalize"
+            >
+              <UIcon name="i-lucide-chef-hat" class="size-4" /> {{ recipe.difficulty }}
+            </span>
+          </div>
+          <p v-if="recipe.description" class="mt-3 max-w-lg leading-relaxed wrap-anywhere">
+            {{ recipe.description }}
+          </p>
+        </div>
+        <figure
+          v-if="recipe.image"
+          class="relative isolate -mx-4 aspect-[2.45] overflow-hidden sm:-mx-6 lg:absolute lg:inset-y-0 lg:right-0 lg:-z-10 lg:mx-0 lg:aspect-auto lg:w-[57%]"
+        >
+          <div
+            class="absolute inset-0 [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,0_0)] lg:[clip-path:polygon(21%_0,100%_0,100%_100%,0_100%,0_100%)]"
+            :class="{ 'opacity-0': transitioningRecipe === recipeId }"
+            data-recipe-hero-photo
+          >
+            <img
+              :src="recipe.image"
+              :alt="recipe.title"
+              fetchpriority="high"
+              class="size-full object-cover"
+            />
+          </div>
+        </figure>
+        <div
+          class="-mx-4 flex flex-wrap items-center gap-2 bg-default px-4 pt-4 text-default light:bg-cream-200 sm:-mx-6 sm:px-6 lg:mx-0 lg:mt-5 lg:bg-transparent lg:p-0 lg:text-cream-200 lg:light:bg-transparent"
+          :class="{ 'lg:w-[41%]': recipe.image }"
+        >
+          <UButton
+            v-if="recipe.steps.length"
+            label="Start cooking"
+            size="lg"
+            class="min-h-11 w-full justify-center bg-turmeric-400 px-5 font-bold text-ink-950 hover:bg-turmeric-500 active:bg-turmeric-500 lg:w-auto"
+            @click="cooking = true"
+          />
+          <AddToMealPlan
+            v-if="recipe.status === 'approved'"
+            :recipe="recipe"
+            :initial-quantity="multiplier"
+          />
+          <UButton
+            icon="i-lucide-heart"
+            color="neutral"
+            variant="outline"
+            size="lg"
+            class="size-11 justify-center bg-transparent text-inherit ring-current/50 lg:hover:bg-white/10 lg:active:bg-white/15"
+            :aria-label="isSaved ? 'Remove from favorites' : 'Save to favorites'"
+            :aria-pressed="isSaved"
+            :loading="saveLoading"
+            :ui="{ leadingIcon: isSaved ? 'fill-current' : '' }"
+            @click="toggleSave"
+          />
         </div>
       </UContainer>
-    </div>
-
-    <UContainer>
-      <div v-if="recipe" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div class="lg:col-span-2 space-y-8">
-          <UCard>
-            <p class="text-default leading-relaxed">
-              {{ recipe.description }}
-            </p>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-clipboard-list" class="size-5 text-primary" />
-                <h2 class="text-xl font-semibold">Ingredients</h2>
-              </div>
-            </template>
-            <ul class="space-y-3">
-              <li
-                v-for="(ingredient, index) in recipe.ingredients"
-                :key="index"
-                class="flex items-start gap-3"
+    </section>
+    <UContainer class="py-5 sm:py-7">
+      <section class="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:gap-7">
+        <RecipeIngredients
+          v-model:multiplier="multiplier"
+          v-model:checked="checked"
+          :ingredients="recipe.ingredients"
+          class="min-w-0 border-t border-accented pt-4 lg:border-t-0 lg:border-e lg:pe-7 lg:pt-0"
+        />
+        <div class="min-w-0 border-t border-accented pt-4 lg:border-t-0 lg:pt-0">
+          <h2
+            class="mb-2 font-display text-3xl leading-[1.12] font-normal text-highlighted uppercase sm:text-4xl"
+          >
+            Instructions
+          </h2>
+          <ol class="divide-y divide-accented">
+            <li
+              v-for="(step, index) in recipe.steps"
+              :key="index"
+              class="flex items-start gap-3 py-4 sm:gap-4"
+            >
+              <span
+                class="grid size-8 shrink-0 place-items-center rounded-sm bg-turmeric-400 text-sm font-semibold text-ink-950"
+                >{{ index + 1 }}</span
               >
-                <UCheckbox :id="`ingredient-${index}`" />
-                <label :for="`ingredient-${index}`" class="flex-1 cursor-pointer">
-                  <span class="font-medium">{{ ingredient.name }}</span>
-                  <span class="text-muted ml-2">{{ ingredient.quantity }}</span>
-                </label>
-              </li>
-            </ul>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <div class="flex items-center gap-2">
-                <UIcon name="i-lucide-list" class="size-5 text-primary" />
-                <h2 class="text-xl font-semibold">Instructions</h2>
-              </div>
-            </template>
-            <ol class="space-y-6">
-              <li v-for="(step, index) in recipe.steps" :key="index" class="flex gap-4">
-                <span
-                  class="shrink-0 w-8 h-8 rounded-full bg-elevated text-primary flex items-center justify-center font-semibold"
-                >
-                  {{ index + 1 }}
-                </span>
-                <p class="flex-1 pt-1 text-default leading-relaxed">
-                  {{ step }}
-                </p>
-              </li>
-            </ol>
-          </UCard>
-
-          <div class="flex flex-wrap gap-2">
-            <UBadge v-for="tag in recipe.tags" :key="tag" variant="soft" size="lg">
-              {{ tag }}
-            </UBadge>
-          </div>
+              <p class="pt-1 leading-relaxed whitespace-pre-line wrap-anywhere">{{ step }}</p>
+            </li>
+          </ol>
         </div>
-
-        <div class="space-y-6">
-          <UCard>
-            <div class="flex gap-3">
-              <UButton
-                icon="i-lucide-heart"
-                :label="isLiked ? 'Liked' : 'Like'"
-                :color="isLiked ? 'error' : 'neutral'"
-                variant="soft"
-                :loading="likeLoading"
-                @click="toggleLike"
-              />
-
-              <UButton
-                :icon="isSaved ? 'i-lucide-bookmark-check' : 'i-lucide-bookmark'"
-                :label="isSaved ? 'Saved' : 'Save'"
-                :color="isSaved ? 'primary' : 'neutral'"
-                variant="soft"
-                :loading="saveLoading"
-                @click="toggleSave"
-              />
-
-              <UButton icon="i-lucide-share" label="Share" variant="soft" @click="shareRecipe" />
-            </div>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <span class="text-sm text-muted">Recipe by</span>
-            </template>
-            <div class="flex items-center gap-4">
-              <UAvatar :src="recipe.authorAvatar" :alt="recipe.authorName" size="xl" />
-              <div>
-                <NuxtLink to="#" class="font-semibold hover:text-primary transition-colors">
-                  {{ recipe.authorName }}
-                </NuxtLink>
-                <p class="text-sm text-muted">
-                  {{ recipe.authorBio }}
-                </p>
-              </div>
-            </div>
-            <template #footer>
-              <UButton label="Follow" variant="outline" block />
-            </template>
-          </UCard>
-
-          <UCard>
-            <template #header>
-              <span class="text-sm text-muted">Recipe Details</span>
-            </template>
-            <dl class="space-y-3">
-              <div class="flex justify-between">
-                <dt class="text-muted">Category</dt>
-                <dd>
-                  <NuxtLink
-                    v-if="category"
-                    :to="`/recipes?category=${category.id}`"
-                    class="text-primary hover:underline"
-                  >
-                    {{ category.name }}
-                  </NuxtLink>
-                  <span v-else class="text-muted">—</span>
-                </dd>
-              </div>
-              <div class="flex justify-between">
-                <dt class="text-muted">Difficulty</dt>
-                <dd class="capitalize">{{ recipe.difficulty }}</dd>
-              </div>
-              <div class="flex justify-between">
-                <dt class="text-muted">Cook Time</dt>
-                <dd>{{ formattedCookTime }}</dd>
-              </div>
-              <div class="flex justify-between">
-                <dt class="text-muted">Published</dt>
-                <dd>{{ formattedDate }}</dd>
-              </div>
-            </dl>
-          </UCard>
-        </div>
+      </section>
+      <div class="my-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-y border-accented py-3">
+        <UButton
+          icon="i-lucide-thumbs-up"
+          :label="`${recipe.likes ?? 0} ${(recipe.likes ?? 0) === 1 ? 'like' : 'likes'}`"
+          :color="isLiked ? 'primary' : 'neutral'"
+          variant="outline"
+          class="bg-transparent"
+          :loading="likeLoading"
+          @click="toggleLike"
+        />
+        <UButton
+          icon="i-lucide-share-2"
+          label="Share"
+          color="neutral"
+          variant="outline"
+          class="bg-transparent"
+          @click="shareRecipe"
+        />
+        <span class="inline-flex items-center gap-1.5 text-sm text-muted">
+          <UIcon name="i-lucide-eye" class="size-4" /> {{ recipe.views ?? 0 }} views
+        </span>
       </div>
-
-      <div v-else class="text-center py-16">
-        <UIcon name="i-lucide-circle-alert" class="size-12 mx-auto mb-4 text-muted" />
-        <h3 class="text-lg font-medium mb-2">Recipe not found</h3>
-        <p class="text-muted mb-4">The recipe you are looking for does not exist.</p>
-        <UButton to="/recipes" label="Browse Recipes" variant="outline" />
-      </div>
+      <RecipeReviews v-if="recipe.status === 'approved'" :recipe-id="recipe.id" />
     </UContainer>
-  </UPage>
+    <CookingMode
+      v-model:open="cooking"
+      v-model:multiplier="multiplier"
+      v-model:checked="checked"
+      :recipe="recipe"
+    />
+  </div>
+  <UContainer v-else class="py-8">
+    <USkeleton v-if="status === 'pending'" class="h-64" />
+    <UAlert
+      v-else-if="status === 'error'"
+      title="Couldn’t load the recipe"
+      color="error"
+      variant="soft"
+      :actions="[{ label: 'Try again', onClick: () => refresh() }]"
+    />
+    <UEmpty
+      v-else
+      icon="i-lucide-chef-hat"
+      title="Recipe not found"
+      :actions="[{ label: 'Browse recipes', to: '/recipes' }]"
+    />
+  </UContainer>
 </template>
