@@ -7,7 +7,6 @@ const route = useRoute();
 const recipeId = computed(() => route.params.id as string);
 const title = useTemplateRef<HTMLHeadingElement>("recipe-title");
 const animateTitle = import.meta.client && !useNuxtApp().isHydrating;
-const transitioningRecipe = useRecipePhotoTransition();
 const { user } = useUserSession();
 const toast = useToast();
 
@@ -244,7 +243,6 @@ async function copyToClipboard(url: string) {
         >
           <div
             class="absolute inset-0 [clip-path:polygon(0_0,100%_0,100%_100%,0_100%,0_0)] lg:[clip-path:polygon(21%_0,100%_0,100%_100%,0_100%,0_100%)]"
-            :class="{ 'opacity-0': transitioningRecipe === recipeId }"
             data-recipe-hero-photo
           >
             <img
