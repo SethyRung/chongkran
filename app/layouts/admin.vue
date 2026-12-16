@@ -2,7 +2,6 @@
 import type { NavigationMenuItem } from "@nuxt/ui";
 
 const { user } = useUserSession();
-const route = useRoute();
 
 const displayName = computed(() =>
   `${user.value?.firstName ?? ""} ${user.value?.lastName ?? ""}`.trim(),
@@ -14,6 +13,7 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       label: "Dashboard",
       icon: "i-lucide:layout-dashboard",
       to: "/admin",
+      exact: true,
     },
     {
       label: "Recipes",
@@ -31,7 +31,7 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       to: "/admin/users",
     },
     {
-      label: "Author Requests",
+      label: "Author requests",
       icon: "i-lucide:user-check",
       to: "/admin/author-requests",
     },
@@ -41,19 +41,19 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
       to: "/admin/categories",
     },
     {
-      label: "Meal Plans",
+      label: "Meal plans",
       icon: "i-lucide:calendar",
       to: "/admin/meal-plans",
     },
     {
-      label: "Shopping Lists",
+      label: "Shopping lists",
       icon: "i-lucide:shopping-basket",
       to: "/admin/shopping-lists",
     },
   ],
   [
     {
-      label: "Back to Site",
+      label: "Back to site",
       icon: "i-lucide:arrow-left",
       to: "/",
     },
@@ -63,17 +63,34 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
 
 <template>
   <UDashboardGroup>
-    <UDashboardSidebar collapsible resizable class="bg-elevated/50">
+    <UDashboardSidebar
+      collapsible
+      resizable
+      class="border-r border-white/10 bg-ink-950 text-cream-200"
+      :ui="{
+        content: 'bg-ink-950 text-cream-200',
+        header: 'border-b border-dashed border-white/15',
+        footer: 'border-t border-dashed border-white/15',
+      }"
+    >
       <template #header="{ collapsed }">
-        <UIcon name="i-lucide:cooking-pot" class="size-8 shrink-0 text-primary" />
-        <div v-if="!collapsed" class="flex items-center gap-2">
-          <span class="text-lg font-bold">Chongkran</span>
-          <UBadge label="Admin" color="primary" variant="subtle" size="xs" />
-        </div>
+        <NuxtLink to="/" aria-label="Chongkran home">
+          <UIcon v-if="collapsed" name="i-lucide-cooking-pot" class="size-6 text-chili-700" />
+          <BrandMark v-else />
+        </NuxtLink>
       </template>
 
       <template #default="{ collapsed }">
-        <UNavigationMenu :collapsed="collapsed" :items="navItems" orientation="vertical" />
+        <UNavigationMenu
+          :collapsed="collapsed"
+          :items="navItems"
+          orientation="vertical"
+          :ui="{
+            link: 'min-h-10 text-cream-200 hover:text-white hover:before:bg-white/10 data-[active]:font-semibold data-[active]:text-ink-950 data-[active]:before:bg-turmeric-400 data-[active]:hover:text-ink-950 data-[active]:hover:before:bg-turmeric-300',
+            linkLeadingIcon:
+              'text-cream-400 group-hover:text-white group-data-[active]:text-ink-950',
+          }"
+        />
       </template>
 
       <template #footer="{ collapsed }">
@@ -85,10 +102,10 @@ const navItems = computed<NavigationMenuItem[][]>(() => [
         />
 
         <div v-if="!collapsed" class="flex-1 min-w-0">
-          <p class="truncate text-sm font-medium text-default">
+          <p class="truncate text-sm font-medium">
             {{ displayName }}
           </p>
-          <p class="truncate text-xs text-muted">{{ user?.email }}</p>
+          <p class="truncate text-xs text-cream-400">{{ user?.email }}</p>
         </div>
       </template>
     </UDashboardSidebar>
