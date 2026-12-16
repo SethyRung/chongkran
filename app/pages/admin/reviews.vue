@@ -3,10 +3,10 @@ import { h } from "vue";
 import type { TableColumn } from "@nuxt/ui";
 import type { ReviewResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Reviews · Chongkran admin" });
 
 const toast = useToast();
-const router = useRouter();
 
 const page = ref(1);
 const limit = ref(10);
@@ -114,6 +114,7 @@ const UAvatar = resolveComponent("UAvatar");
 const UButton = resolveComponent("UButton");
 const UDropdownMenu = resolveComponent("UDropdownMenu");
 const UIcon = resolveComponent("UIcon");
+const NuxtLink = resolveComponent("NuxtLink");
 
 const table = useTemplateRef("table");
 const columnFilters = ref([]);
@@ -211,10 +212,11 @@ const columns: TableColumn<ReviewResponse>[] = [
       }
 
       return h(
-        "span",
+        NuxtLink,
         {
-          class: "font-medium text-default cursor-pointer hover:text-primary transition-colors",
-          onClick: () => router.push(`/recipes/${recipeId}`),
+          to: `/recipes/${recipeId}`,
+          class:
+            "font-medium text-default hover:text-primary motion-safe:transition-colors hover:underline",
         },
         title,
       );
@@ -262,6 +264,7 @@ const columns: TableColumn<ReviewResponse>[] = [
           default: () =>
             h(UButton, {
               icon: "i-lucide:ellipsis",
+              "aria-label": "Review actions",
               color: "neutral",
               variant: "ghost",
             }),
@@ -275,89 +278,95 @@ const columns: TableColumn<ReviewResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Review Moderation">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-      </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <template #left>
+      <AdminPageHeader
+        title="Review"
+        accent="moderation"
+        eyebrow="Community feedback"
+        :total="total"
+        total-label="reviews"
+        :loading="pending"
+      >
+        <template #toolbar>
           <UInput
             v-model="search"
             icon="i-lucide:search"
             placeholder="Search comment or recipe..."
-            class="w-72"
+            size="md"
+            class="min-w-0 flex-1 sm:max-w-xs"
+          />
+          <USelectMenu
+            v-model="ratingMin"
+            value-key="value"
+            :items="ratingMinOptions"
+            placeholder="Min rating"
+            size="md"
+            class="w-36"
+          />
+          <USelectMenu
+            v-model="ratingMax"
+            value-key="value"
+            :items="ratingMaxOptions"
+            placeholder="Max rating"
+            size="md"
+            class="w-36"
           />
         </template>
-
-        <template #right>
-          <div class="flex items-center gap-3">
-            <USelectMenu
-              v-model="ratingMin"
-              value-key="value"
-              :items="ratingMinOptions"
-              placeholder="Min rating"
-              class="w-32"
-            />
-            <USelectMenu
-              v-model="ratingMax"
-              value-key="value"
-              :items="ratingMaxOptions"
-              placeholder="Max rating"
-              class="w-32"
-            />
-          </div>
-        </template>
-      </UDashboardToolbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="reviews"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:message-square" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No reviews found.</p>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="reviews"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:message-square" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No reviews found.</p>
+              <UButton
+                v-if="search || ratingMin !== null || ratingMax !== null"
+                label="Reset filters"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="
+                  search = '';
+                  ratingMin = null;
+                  ratingMax = null;
+                "
+              />
+              <UButton
+                v-else
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton label="Delete" color="error" @click="executeAction" />
           </div>
-        </template>
-      </UTable>
-
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton label="Delete" color="error" @click="executeAction" />
-              </div>
-            </template>
-          </UCard>
         </template>
       </UModal>
     </template>

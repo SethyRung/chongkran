@@ -5,7 +5,8 @@ import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
 import type { FollowStatsResponse, UserResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Users · Chongkran admin" });
 
 const toast = useToast();
 const editForm = useTemplateRef("editForm");
@@ -26,9 +27,13 @@ watch(limit, () => {
 const offset = computed(() => (page.value - 1) * limit.value);
 const search = ref("");
 const roleFilter = ref("all");
+const debounced = refDebounced(search, 250);
+watch([debounced, roleFilter], () => {
+  page.value = 1;
+});
 
 const roleFilterOptions = [
-  { label: "All Roles", value: "all" },
+  { label: "All roles", value: "all" },
   { label: "Admin", value: "admin" },
   { label: "Author", value: "author" },
   { label: "User", value: "user" },
@@ -42,6 +47,8 @@ const {
   query: {
     offset,
     limit,
+    search: debounced,
+    role: roleFilter,
   },
 });
 
@@ -50,32 +57,12 @@ const total = computed(() =>
 );
 const users = computed(() => usersData.value?.data ?? []);
 
-const filteredUsers = computed(() => {
-  let result = users.value;
-
-  if (roleFilter.value !== "all") {
-    result = result.filter((u) => u.role === roleFilter.value);
-  }
-
-  if (search.value) {
-    const q = search.value.toLowerCase();
-    result = result.filter(
-      (u) =>
-        u.firstName.toLowerCase().includes(q) ||
-        u.lastName.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q),
-    );
-  }
-
-  return result;
-});
-
 const followStatsByUser = reactive<Record<string, FollowStatsResponse | null>>({});
 const followStatsLoading = reactive<Record<string, boolean>>({});
 const followStatsErrorShown = ref(false);
 
 watch(
-  () => filteredUsers.value.map((user) => user.id),
+  () => users.value.map((user) => user.id),
   async (userIds) => {
     const missing = userIds.filter(
       (id) => followStatsByUser[id] === undefined && !followStatsLoading[id],
@@ -364,7 +351,12 @@ const columns: TableColumn<UserResponse>[] = [
         },
         {
           default: () =>
-            h(UButton, { icon: "i-lucide:ellipsis", color: "neutral", variant: "ghost" }),
+            h(UButton, {
+              icon: "i-lucide:ellipsis",
+              "aria-label": "User actions",
+              color: "neutral",
+              variant: "ghost",
+            }),
         },
       ),
     meta: { class: { td: "w-10" } },
@@ -375,153 +367,148 @@ const columns: TableColumn<UserResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="User Management">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-      </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <template #left>
+      <AdminPageHeader
+        title="Users"
+        eyebrow="Accounts & roles"
+        :total="total"
+        total-label="users"
+        :loading="pending"
+      >
+        <template #toolbar>
           <UInput
             v-model="search"
             icon="i-lucide:search"
             placeholder="Search users..."
-            class="w-64"
+            size="md"
+            class="min-w-0 flex-1 sm:max-w-xs"
           />
-        </template>
-
-        <template #right>
           <USelectMenu
             v-model="roleFilter"
             value-key="value"
             :items="roleFilterOptions"
             placeholder="Filter role"
+            size="md"
             class="w-40"
           />
         </template>
-      </UDashboardToolbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="filteredUsers"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:users" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No users found.</p>
-          </div>
-        </template>
-      </UTable>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="users"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:users" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No users found.</p>
+              <UButton
+                v-if="search || roleFilter !== 'all'"
+                label="Reset filters"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="
+                  search = '';
+                  roleFilter = 'all';
+                "
+              />
+              <UButton
+                v-else
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
 
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
+      <USlideover v-model:open="editModal" title="Edit user">
+        <template #body>
+          <UForm
+            ref="editForm"
+            :schema="schema"
+            :state="state"
+            class="space-y-4"
+            @submit="onEditSubmit"
+          >
+            <div class="flex gap-4">
+              <UFormField name="firstName" label="First name" required class="flex-1">
+                <UInput v-model="state.firstName" placeholder="John" class="w-full" />
+              </UFormField>
 
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
+              <UFormField name="lastName" label="Last name" required class="flex-1">
+                <UInput v-model="state.lastName" placeholder="Doe" class="w-full" />
+              </UFormField>
+            </div>
 
-      <UModal v-model:open="editModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Edit User</h3>
-            </template>
+            <UFormField name="email" label="Email" required>
+              <UInput
+                v-model="state.email"
+                type="email"
+                placeholder="you@example.com"
+                icon="i-lucide:mail"
+                class="w-full"
+              />
+            </UFormField>
 
-            <UForm
-              ref="editForm"
-              :schema="schema"
-              :state="state"
-              class="space-y-4"
-              @submit="onEditSubmit"
-            >
-              <div class="flex gap-4">
-                <UFormField name="firstName" label="First name" required class="flex-1">
-                  <UInput v-model="state.firstName" placeholder="John" class="w-full" />
-                </UFormField>
+            <USeparator />
 
-                <UFormField name="lastName" label="Last name" required class="flex-1">
-                  <UInput v-model="state.lastName" placeholder="Doe" class="w-full" />
-                </UFormField>
-              </div>
-
-              <UFormField name="email" label="Email" required>
-                <UInput
-                  v-model="state.email"
-                  type="email"
-                  placeholder="you@example.com"
-                  icon="i-lucide:mail"
+            <div class="flex gap-4">
+              <UFormField name="gender" label="Gender" class="flex-1">
+                <USelectMenu
+                  v-model="state.gender"
+                  :items="genderOptions"
+                  value-key="value"
+                  placeholder="Select gender"
                   class="w-full"
                 />
               </UFormField>
 
-              <USeparator />
-
-              <div class="flex gap-4">
-                <UFormField name="gender" label="Gender" class="flex-1">
-                  <USelectMenu
-                    v-model="state.gender"
-                    :items="genderOptions"
-                    value-key="value"
-                    placeholder="Select gender"
-                    class="w-full"
-                  />
-                </UFormField>
-
-                <UFormField name="dateOfBirth" label="Date of Birth" class="flex-1">
-                  <UInput v-model="state.dateOfBirth" type="date" class="w-full" />
-                </UFormField>
-              </div>
-            </UForm>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="editModal = false"
-                />
-                <UButton
-                  label="Save Changes"
-                  icon="i-lucide:check"
-                  :loading="editLoading"
-                  @click="onSaveClick"
-                />
-              </div>
-            </template>
-          </UCard>
+              <UFormField name="dateOfBirth" label="Date of Birth" class="flex-1">
+                <UInput v-model="state.dateOfBirth" type="date" class="w-full" />
+              </UFormField>
+            </div>
+          </UForm>
         </template>
-      </UModal>
 
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="editModal = false" />
+            <UButton
+              label="Save changes"
+              icon="i-lucide:check"
+              :loading="editLoading"
+              class="font-semibold text-ink-950"
+              @click="onSaveClick"
+            />
+          </div>
+        </template>
+      </USlideover>
 
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton label="Delete" color="error" @click="executeAction" />
-              </div>
-            </template>
-          </UCard>
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton label="Delete" color="error" @click="executeAction" />
+          </div>
         </template>
       </UModal>
     </template>

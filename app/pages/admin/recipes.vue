@@ -3,32 +3,51 @@ import { h } from "vue";
 import type { TableColumn } from "@nuxt/ui";
 import type { RecipeResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Recipes · Chongkran admin" });
 
 const toast = useToast();
 const router = useRouter();
+const route = useRoute();
 
-const page = ref(1);
-const limit = ref(10);
+const page = ref(Math.max(1, Number(route.query.page) || 1));
 const limitOptions = [
   { label: "10", value: 10 },
   { label: "25", value: 25 },
   { label: "50", value: 50 },
   { label: "100", value: 100 },
 ];
-
-watch(limit, () => {
-  page.value = 1;
-});
-
-const offset = computed(() => (page.value - 1) * limit.value);
-
+const limit = ref(
+  limitOptions.some((o) => o.value === Number(route.query.limit)) ? Number(route.query.limit) : 10,
+);
+const search = ref(typeof route.query.search === "string" ? route.query.search : "");
+const debouncedSearch = refDebounced(search, 250);
 const statusFilterOptions = [
   { label: "All", value: "all" },
   { label: "Pending", value: "pending" },
   { label: "Approved", value: "approved" },
   { label: "Rejected", value: "rejected" },
 ];
+const statusQuery = typeof route.query.status === "string" ? route.query.status : "";
+const statusFilter = ref(
+  statusFilterOptions.some((o) => o.value === statusQuery) ? statusQuery : "all",
+);
+
+watch([limit, debouncedSearch, statusFilter], () => {
+  page.value = 1;
+});
+watch([page, limit, debouncedSearch, statusFilter], () => {
+  void router.replace({
+    query: {
+      page: page.value > 1 ? page.value : undefined,
+      limit: limit.value !== 10 ? limit.value : undefined,
+      search: debouncedSearch.value || undefined,
+      status: statusFilter.value !== "all" ? statusFilter.value : undefined,
+    },
+  });
+});
+
+const offset = computed(() => (page.value - 1) * limit.value);
 
 const {
   data: recipesData,
@@ -38,6 +57,9 @@ const {
   query: {
     offset,
     limit,
+    search: debouncedSearch,
+    status: statusFilter,
+    scope: "admin",
   },
 });
 
@@ -46,9 +68,6 @@ const total = computed(() =>
 );
 const recipes = computed(() => recipesData.value?.data ?? []);
 
-const table = useTemplateRef("table");
-const columnFilters = ref([]);
-
 const confirmModal = ref(false);
 const confirmAction = ref<{ id: string; action: string; label: string } | null>(null);
 
@@ -56,6 +75,7 @@ const UBadge = resolveComponent("UBadge");
 const UButton = resolveComponent("UButton");
 const UDropdownMenu = resolveComponent("UDropdownMenu");
 const UAvatar = resolveComponent("UAvatar");
+const NuxtLink = resolveComponent("NuxtLink");
 
 function difficultyColor(d: string) {
   if (d === "easy") return "success";
@@ -87,10 +107,11 @@ const columns: TableColumn<RecipeResponse>[] = [
     header: "Title",
     cell: ({ row }) =>
       h(
-        "span",
+        NuxtLink,
         {
-          class: "font-medium text-default cursor-pointer hover:text-primary transition-colors",
-          onClick: () => router.push(`/recipes/${row.original.id}`),
+          to: `/recipes/${row.original.id}`,
+          class:
+            "font-medium text-default hover:text-primary motion-safe:transition-colors hover:underline",
         },
         row.original.title,
       ),
@@ -174,6 +195,7 @@ const columns: TableColumn<RecipeResponse>[] = [
               icon: "i-lucide:ellipsis",
               color: "neutral",
               variant: "ghost",
+              "aria-label": "Recipe actions",
             }),
         },
       ),
@@ -251,96 +273,92 @@ async function executeAction() {
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Recipe Management">
-        <template #leading>
-          <UDashboardSidebarCollapse />
+      <AdminPageHeader
+        title="Recipes"
+        eyebrow="Moderation & catalog"
+        :total="total"
+        total-label="recipes"
+        :loading="pending"
+      >
+        <template #toolbar>
+          <UInput
+            v-model="search"
+            icon="i-lucide-search"
+            placeholder="Search recipes"
+            size="md"
+            class="min-w-0 flex-1 sm:max-w-xs"
+          />
+          <USelect
+            v-model="statusFilter"
+            :items="statusFilterOptions"
+            size="md"
+            class="w-40"
+            aria-label="Filter by status"
+          />
         </template>
-      </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <UInput
-          :model-value="table?.tableApi?.getColumn('title')?.getFilterValue() as string"
-          icon="i-lucide:search"
-          placeholder="Filter title..."
-          class="w-64"
-          @update:model-value="table?.tableApi?.getColumn('title')?.setFilterValue($event)"
-        />
-
-        <USelectMenu
-          :model-value="(table?.tableApi?.getColumn('status')?.getFilterValue() as string) ?? 'all'"
-          value-key="value"
-          :items="statusFilterOptions"
-          placeholder="Filter status"
-          class="w-40"
-          @update:model-value="
-            table?.tableApi
-              ?.getColumn('status')
-              ?.setFilterValue($event === 'all' ? undefined : $event)
-          "
-        />
-      </UDashboardToolbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="recipes"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:chef-hat" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No recipes found.</p>
+        <UTable :data="recipes" :columns="columns" :loading="pending">
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:chef-hat" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No recipes found.</p>
+              <UButton
+                v-if="search || statusFilter !== 'all'"
+                label="Reset filters"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="
+                  search = '';
+                  statusFilter = 'all';
+                "
+              />
+              <UButton
+                v-else
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton
+              :label="
+                confirmAction?.action === 'delete'
+                  ? 'Delete'
+                  : confirmAction?.action === 'approved'
+                    ? 'Approve'
+                    : 'Reject'
+              "
+              :color="
+                confirmAction?.action === 'delete' || confirmAction?.action === 'rejected'
+                  ? 'error'
+                  : 'success'
+              "
+              @click="executeAction"
+            />
           </div>
-        </template>
-      </UTable>
-
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton
-                  :label="
-                    confirmAction?.action === 'delete'
-                      ? 'Delete'
-                      : confirmAction?.action === 'approved'
-                        ? 'Approve'
-                        : 'Reject'
-                  "
-                  :color="
-                    confirmAction?.action === 'delete' || confirmAction?.action === 'rejected'
-                      ? 'error'
-                      : 'success'
-                  "
-                  @click="executeAction"
-                />
-              </div>
-            </template>
-          </UCard>
         </template>
       </UModal>
     </template>
