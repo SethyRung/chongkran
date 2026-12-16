@@ -1,13 +1,16 @@
 <script lang="ts" setup>
+import { mealPlanDays, mealPlanTypes } from "#shared/utils/meal-plan";
+
 const route = useRoute();
 const router = useRouter();
 const toast = useToast();
+const requestFetch = useRequestFetch();
 
 const mealPlanId = computed(() => route.params.id as string);
 
 const { pending, data, refresh } = await useAsyncData(`meal-plan-${mealPlanId.value}`, async () => {
-  const mealPlanRes = await $fetch(`/api/meal-plans/${mealPlanId.value}`);
-  if (!isSuccessResponse(mealPlanRes)) return;
+  const mealPlanRes = await requestFetch(`/api/meal-plans/${mealPlanId.value}`);
+  if (!isSuccessResponse(mealPlanRes)) return null;
 
   const uniqueIds = [...new Set(mealPlanRes.data.recipes.map((r) => r.recipeId))];
 
@@ -31,27 +34,28 @@ const { pending, data, refresh } = await useAsyncData(`meal-plan-${mealPlanId.va
   };
 });
 
-const enrichedRecipes = computed(() => data.value?.recipes ?? []);
+const schedule = computed(() =>
+  mealPlanDays.map((day) => ({
+    day,
+    slots: mealPlanTypes.map((type) => ({
+      type,
+      entries:
+        data.value?.recipes.filter((entry) => entry.day === day && entry.mealType === type) ?? [],
+    })),
+  })),
+);
+const otherMeals = computed(
+  () =>
+    data.value?.recipes.filter(
+      (entry) =>
+        !mealPlanDays.includes(entry.day as (typeof mealPlanDays)[number]) ||
+        !mealPlanTypes.includes(entry.mealType as (typeof mealPlanTypes)[number]),
+    ) ?? [],
+);
 
-const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const mealTypes = ["breakfast", "lunch", "dinner", "snack"] as const;
-
-const mealTypeIcons: Record<string, string> = {
-  breakfast: "i-lucide:sunrise",
-  lunch: "i-lucide:sun",
-  dinner: "i-lucide:moon",
-  snack: "i-lucide:cookie",
-};
-
-const formattedDate = computed(() => formatDateLong(data.value?.createdAt));
-
-function getEntriesForDay(day: string) {
-  return enrichedRecipes.value.filter((r) => r.day === day);
-}
-
-function getEntryForMeal(day: string, mealType: string) {
-  return enrichedRecipes.value.find((r) => r.day === day && r.mealType === mealType) ?? null;
-}
+const activeDaysCount = computed(
+  () => schedule.value.filter((d) => d.slots.some((s) => s.entries.length > 0)).length,
+);
 
 const confirmModal = ref(false);
 
@@ -92,112 +96,170 @@ async function deletePlan() {
 </script>
 
 <template>
-  <UPage>
-    <UContainer class="py-8">
-      <div v-if="data">
-        <div class="mb-8 flex items-start justify-between">
-          <div>
-            <div class="flex items-center gap-2 mb-2">
+  <div>
+    <template v-if="pending">
+      <section class="border-b border-white/10 bg-ink-950">
+        <UContainer class="space-y-5 py-7 sm:py-10">
+          <USkeleton class="h-4 w-32 bg-white/10" />
+          <USkeleton class="h-12 w-72 bg-white/15" />
+          <USkeleton class="h-5 w-48 bg-white/10" />
+        </UContainer>
+      </section>
+      <UContainer class="py-7 sm:py-9">
+        <div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          <USkeleton v-for="n in 7" :key="n" class="h-72 rounded-lg" />
+        </div>
+      </UContainer>
+    </template>
+
+    <template v-else-if="data">
+      <section class="border-b border-white/10 bg-ink-950 text-cream-200">
+        <UContainer class="space-y-5 py-7 sm:py-10">
+          <div
+            class="flex items-center gap-2 text-xs font-semibold tracking-wider text-cream-200/70 uppercase"
+          >
+            <NuxtLink
+              to="/meal-plans"
+              class="inline-flex items-center gap-1.5 hover:text-turmeric-400 hover:underline"
+            >
+              <UIcon name="i-lucide-arrow-left" class="size-3.5" />
+              Meal plans
+            </NuxtLink>
+            <span>/</span>
+            <span class="truncate text-cream-200">{{ data.title }}</span>
+          </div>
+
+          <div class="flex flex-wrap items-end justify-between gap-4">
+            <h1
+              class="font-display font-normal leading-[1.02] break-words text-5xl uppercase sm:text-6xl"
+            >
+              {{ data.title }}
+            </h1>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <MealPlanFormModal :meal-plan="data" @saved="refresh">
+                <UButton
+                  label="Edit plan"
+                  icon="i-lucide-pencil"
+                  size="md"
+                  color="neutral"
+                  variant="outline"
+                  class="bg-transparent text-cream-200 ring-white/30 hover:bg-white/10 active:bg-white/15"
+                />
+              </MealPlanFormModal>
+              <PlanShoppingPreview :plan-id="data.id" />
               <UButton
-                icon="i-lucide:arrow-left"
-                variant="ghost"
+                icon="i-lucide-trash"
+                aria-label="Delete meal plan"
+                size="md"
                 color="neutral"
-                to="/meal-plans"
+                variant="outline"
+                class="bg-transparent text-cream-200 ring-white/30 hover:bg-error/15 hover:ring-error/60 hover:text-error active:bg-white/15"
+                @click="confirmModal = true"
               />
-              <h1 class="text-3xl font-bold">{{ data.title }}</h1>
             </div>
-            <p class="text-muted">
-              {{ data.recipes.length }} recipe{{ data.recipes.length !== 1 ? "s" : "" }} &middot;
-              Created {{ formattedDate }}
-            </p>
           </div>
 
-          <div class="flex gap-2">
-            <MealPlanFormModal :meal-plan="data" @saved="refresh">
-              <UButton label="Edit" icon="i-lucide:pencil" variant="subtle" color="neutral" />
-            </MealPlanFormModal>
-            <UButton
-              label="Delete"
-              icon="i-lucide:trash"
-              variant="subtle"
-              color="error"
-              @click="confirmModal = true"
-            />
+          <div
+            class="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-white/20 pt-4 text-xs font-semibold tracking-wider text-cream-200/75 uppercase"
+          >
+            <span>Weekly schedule</span>
+            <span class="tabular-nums"
+              >{{ data.recipes.length }} {{ data.recipes.length === 1 ? "meal" : "meals" }} ·
+              {{ activeDaysCount }} {{ activeDaysCount === 1 ? "day" : "days" }}</span
+            >
           </div>
+        </UContainer>
+      </section>
+
+      <UContainer class="space-y-6 py-7 sm:py-9">
+        <div class="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          <MealPlanDayColumn
+            v-for="{ day, slots } in schedule"
+            :key="day"
+            :day="day"
+            :slots="slots"
+          />
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          <UCard v-for="day in days" :key="day">
-            <template #header>
-              <div class="flex items-center gap-2">
-                <div
-                  class="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10 text-primary"
+        <section
+          v-if="otherMeals.length"
+          class="space-y-3 rounded-lg border border-default bg-elevated p-5 light:bg-cream-50"
+        >
+          <h2 class="font-display font-normal leading-none text-2xl uppercase text-highlighted">
+            Other meals
+          </h2>
+          <ul class="divide-y divide-default">
+            <li
+              v-for="(entry, index) in otherMeals"
+              :key="index"
+              class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm"
+            >
+              <NuxtLink
+                :to="`/recipes/${entry.recipeId}`"
+                class="font-semibold text-default hover:underline"
+              >
+                {{ entry.recipe?.title ?? "Recipe unavailable" }}
+              </NuxtLink>
+              <div class="flex items-center gap-3 text-xs">
+                <span class="font-semibold tracking-wider text-muted uppercase">
+                  {{ entry.day }} · {{ entry.mealType }}
+                </span>
+                <span v-if="entry.recipe" class="tabular-nums text-muted"
+                  >{{ entry.quantity ?? 1 }}×</span
                 >
-                  <UIcon name="i-lucide:calendar-days" class="size-4" />
-                </div>
-                <span class="font-semibold">{{ day }}</span>
+                <NuxtLink
+                  v-if="entry.recipe"
+                  :to="{
+                    path: `/recipes/${entry.recipeId}`,
+                    query: { cook: '1', quantity: entry.quantity ?? 1 },
+                  }"
+                  class="font-semibold text-primary light:text-primary-800 hover:underline"
+                >
+                  Cook
+                </NuxtLink>
               </div>
-            </template>
+            </li>
+          </ul>
+        </section>
 
-            <div v-if="getEntriesForDay(day).length > 0" class="space-y-3">
-              <div v-for="mealType in mealTypes" :key="mealType">
-                <div v-if="getEntryForMeal(day, mealType)" class="flex items-start gap-2">
-                  <UIcon
-                    :name="mealTypeIcons[mealType] ?? 'i-lucide:utensils'"
-                    class="size-4 text-muted mt-0.5 shrink-0"
-                  />
-                  <div class="flex-1 min-w-0">
-                    <p class="text-xs text-muted capitalize mb-0.5">{{ mealType }}</p>
-                    <NuxtLink
-                      :to="`/recipes/${getEntryForMeal(day, mealType)!.recipeId}`"
-                      class="text-sm font-medium text-default hover:text-primary transition-colors truncate block"
-                    >
-                      {{ getEntryForMeal(day, mealType)!.recipe?.title ?? "Loading..." }}
-                    </NuxtLink>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div v-else class="text-center py-4">
-              <p class="text-sm text-muted">No meals planned</p>
-            </div>
-          </UCard>
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-default pt-5"
+        >
+          <MealPlanFormModal :meal-plan="data" add-meal-on-open @saved="refresh">
+            <UButton
+              label="Add a meal"
+              icon="i-lucide-plus"
+              color="neutral"
+              variant="outline"
+              size="md"
+            />
+          </MealPlanFormModal>
         </div>
-      </div>
+      </UContainer>
+    </template>
 
-      <div v-else class="text-center py-16">
-        <UIcon name="i-lucide:calendar" class="size-12 mx-auto mb-4 text-muted" />
-        <h3 class="text-lg font-medium mb-2">Meal plan not found</h3>
-        <p class="text-muted mb-4">The meal plan you are looking for does not exist.</p>
-        <UButton to="/meal-plans" label="Back to Meal Plans" variant="outline" />
+    <UContainer v-else class="py-10">
+      <div class="rounded-lg border border-dashed border-default bg-elevated p-8 light:bg-cream-50">
+        <UEmpty
+          icon="i-lucide-calendar"
+          title="Meal plan not found"
+          description="This meal plan may have been removed."
+          :actions="[{ label: 'Back to meal plans', to: '/meal-plans' }]"
+        />
       </div>
     </UContainer>
 
-    <UModal v-model:open="confirmModal">
-      <template #content>
-        <UCard>
-          <template #header>
-            <h3 class="font-semibold">Delete Meal Plan</h3>
-          </template>
-
-          <p class="text-muted">
-            Are you sure you want to delete "{{ data?.title }}"? This action cannot be undone.
-          </p>
-
-          <template #footer>
-            <div class="flex justify-end gap-3">
-              <UButton
-                label="Cancel"
-                color="neutral"
-                variant="ghost"
-                @click="confirmModal = false"
-              />
-              <UButton label="Delete" color="error" @click="deletePlan" />
-            </div>
-          </template>
-        </UCard>
+    <UModal
+      v-model:open="confirmModal"
+      title="Delete meal plan?"
+      :description="`Are you sure you want to delete “${data?.title ?? ''}”? This action cannot be undone.`"
+    >
+      <template #footer>
+        <div class="flex w-full justify-end gap-3">
+          <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+          <UButton label="Delete plan" color="error" @click="deletePlan" />
+        </div>
       </template>
     </UModal>
-  </UPage>
+  </div>
 </template>

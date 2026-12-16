@@ -1,89 +1,64 @@
-<script lang="ts">
-interface MealPlanCardProps {
-  mealPlan: MealPlanResponse;
-}
-</script>
 <script setup lang="ts">
-const props = defineProps<MealPlanCardProps>();
+import { mealPlanDays } from "#shared/utils/meal-plan";
 
-const router = useRouter();
+const props = defineProps<{ mealPlan: MealPlanResponse; index?: number }>();
 
-const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const days = mealPlanDays.map((full) => ({ full, short: full.slice(0, 3) }));
 
-const mealTypes = ["breakfast", "lunch", "dinner", "snack"];
-
-const groupedRecipes = computed(() => {
-  const groups: Record<string, RecipeEntry[]> = {};
-  for (const day of days) {
-    const entries = props.mealPlan.recipes.filter((r) => r.day === day);
-    if (entries.length > 0) {
-      groups[day] = entries;
-    }
-  }
-  return groups;
-});
-
-const recipeCount = computed(() => props.mealPlan.recipes.length);
-
-const formattedDate = computed(() => formatDate(props.mealPlan.createdAt));
-
-function navigateToDetail() {
-  router.push(`/meal-plans/${props.mealPlan.id}`);
-}
+const scheduledDays = computed(() => new Set(props.mealPlan.recipes.map((r) => r.day)));
 </script>
 
 <template>
-  <UCard
-    :ui="{
-      root: 'group cursor-pointer transition-all hover:shadow-lg hover:-translate-y-1 flex flex-col',
-      body: 'flex-1',
-      footer: 'flex items-center justify-between',
-    }"
-    @click="navigateToDetail"
+  <article
+    class="flex flex-col overflow-hidden rounded-lg border border-default bg-elevated light:bg-cream-50"
   >
-    <div class="flex items-center gap-3 mb-4">
-      <div class="flex items-center justify-center w-12 h-12 rounded-xl bg-primary/10 text-primary">
-        <UIcon name="i-lucide:calendar" class="size-6" />
-      </div>
-      <div class="flex-1 min-w-0">
-        <h3
-          class="text-lg font-semibold text-default truncate group-hover:text-primary transition-colors"
-        >
-          {{ mealPlan.title }}
-        </h3>
-        <p class="text-sm text-muted">{{ formattedDate }}</p>
-      </div>
-    </div>
-
-    <div class="space-y-3 mb-4">
-      <div v-for="(entries, day) in groupedRecipes" :key="day" class="flex items-start gap-2">
-        <span class="text-xs font-medium text-muted w-20 shrink-0 pt-0.5">{{ day }}</span>
-        <div class="flex flex-wrap gap-1">
-          <UBadge
-            v-for="entry in entries"
-            :key="`${entry.day}-${entry.mealType}-${entry.recipeId}`"
-            variant="soft"
-            size="xs"
-            color="neutral"
-          >
-            {{ entry.mealType }}
-          </UBadge>
-        </div>
-      </div>
-    </div>
-
-    <template #footer>
-      <div class="flex items-center gap-1 text-sm text-muted">
-        <UIcon name="i-lucide:utensils" class="size-4" />
-        <span>{{ recipeCount }} recipe{{ recipeCount !== 1 ? "s" : "" }}</span>
-      </div>
-
-      <div
-        class="flex items-center gap-1 text-sm text-primary opacity-0 group-hover:opacity-100 transition-opacity"
+    <div
+      class="flex items-center justify-between gap-3 border-b border-white/10 bg-ink-950 px-5 py-3.5 text-cream-200"
+    >
+      <h2 class="font-display font-normal uppercase leading-[1.06] break-words text-2xl">
+        {{ mealPlan.title }}
+      </h2>
+      <span
+        class="inline-flex min-h-7 shrink-0 items-center rounded-sm bg-turmeric-400 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-ink-950"
       >
-        <span>View</span>
-        <UIcon name="i-lucide:arrow-right" class="size-4" />
+        {{ mealPlan.recipes.length }} {{ mealPlan.recipes.length === 1 ? "meal" : "meals" }}
+      </span>
+    </div>
+    <div class="flex-1 space-y-4 p-5">
+      <div class="flex items-center gap-3 text-xs font-medium uppercase tracking-wider text-muted">
+        <span v-if="index !== undefined" class="shrink-0 tabular-nums">
+          Plan {{ String(index).padStart(2, "0") }}
+        </span>
+        <span class="flex-1 border-t border-dashed border-default" />
+        <span class="shrink-0">Updated {{ formatDate(mealPlan.updatedAt) }}</span>
       </div>
-    </template>
-  </UCard>
+      <div class="grid grid-cols-7 gap-1.5">
+        <span
+          v-for="day in days"
+          :key="day.full"
+          class="inline-flex min-h-7 items-center justify-center rounded-sm text-xs uppercase tracking-wide"
+          :class="
+            scheduledDays.has(day.full)
+              ? 'bg-inverted font-semibold text-inverted'
+              : 'border border-default text-muted'
+          "
+        >
+          {{ day.short }}
+        </span>
+      </div>
+    </div>
+    <div
+      class="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-default px-5 py-3.5"
+    >
+      <UButton
+        :to="`/meal-plans/${mealPlan.id}`"
+        label="Open plan"
+        trailing-icon="i-lucide-arrow-right"
+        color="neutral"
+        variant="outline"
+        size="md"
+      />
+      <div class="flex items-center gap-1"><slot /></div>
+    </div>
+  </article>
 </template>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
+import { mealPlanDays, mealPlanTypes } from "#shared/utils/meal-plan";
 
 interface MealPlanFormModalProps {
   mealPlan?: MealPlanResponse;
+  addMealOnOpen?: boolean;
 }
 
 const props = defineProps<MealPlanFormModalProps>();
@@ -26,24 +28,17 @@ const entrySchema = z.object({
   recipeId: z.string("Recipe is required").trim().min(1, "Recipe is required"),
   day: z.string("Day is required").trim().min(1, "Day is required"),
   mealType: z.string("Meal type is required").trim().min(1, "Meal type is required"),
+  quantity: z.number().int().min(1).max(10).optional(),
 });
 
-const days = [
-  { label: "Monday", value: "Monday" },
-  { label: "Tuesday", value: "Tuesday" },
-  { label: "Wednesday", value: "Wednesday" },
-  { label: "Thursday", value: "Thursday" },
-  { label: "Friday", value: "Friday" },
-  { label: "Saturday", value: "Saturday" },
-  { label: "Sunday", value: "Sunday" },
-];
-
-const mealTypes = [
-  { label: "Breakfast", value: "breakfast" },
-  { label: "Lunch", value: "lunch" },
-  { label: "Dinner", value: "dinner" },
-  { label: "Snack", value: "snack" },
-];
+const days: { label: string; value: string }[] = mealPlanDays.map((d) => ({
+  label: d,
+  value: d,
+}));
+const mealTypes: { label: string; value: string }[] = mealPlanTypes.map((t) => ({
+  label: `${t[0]!.toUpperCase()}${t.slice(1)}`,
+  value: t,
+}));
 
 const state = reactive<
   Partial<Schema> & {
@@ -59,7 +54,7 @@ const { data: recipesData, execute: fetchRecipes } = await useFetch<ApiResponse<
   {
     lazy: true,
     immediate: false,
-    query: { offset: 0, limit: 100 },
+    query: { offset: 0, limit: 100, status: "approved" },
   },
 );
 
@@ -80,6 +75,7 @@ watch(open, (val) => {
         state.recipes.length,
         ...props.mealPlan.recipes.map((r) => ({ ...r })),
       );
+      if (props.addMealOnOpen) addEntry();
     } else {
       resetForm();
     }
@@ -97,7 +93,14 @@ function removeEntry(index: number) {
 const loading = ref(false);
 
 async function onSubmit(_event: FormSubmitEvent<Schema>) {
-  const validEntries = state.recipes.filter((e) => e.recipeId && e.day && e.mealType);
+  const validEntries = state.recipes.filter(
+    (entry) => entry.recipeId && entry.day && entry.mealType,
+  );
+  const slots = new Set(validEntries.map((entry) => `${entry.day}:${entry.mealType}`));
+  if (slots.size !== validEntries.length) {
+    toast.add({ title: "Choose a different time for each meal", color: "error" });
+    return;
+  }
 
   if (validEntries.length === 0) {
     toast.add({
@@ -118,6 +121,7 @@ async function onSubmit(_event: FormSubmitEvent<Schema>) {
         recipeId: e.recipeId!,
         day: e.day!,
         mealType: e.mealType!,
+        quantity: e.quantity,
       })),
     };
 
@@ -171,7 +175,7 @@ function resetForm() {
 <template>
   <UModal
     v-model:open="open"
-    :title="isEditing ? 'Edit Meal Plan' : 'Create Meal Plan'"
+    :title="isEditing ? 'Edit meal plan' : 'Create meal plan'"
     :description="isEditing ? 'Update your meal plan details' : 'Plan your meals for the week'"
     scrollable
     :ui="{ content: 'sm:max-w-3xl' }"
@@ -180,20 +184,27 @@ function resetForm() {
 
     <template #body="{ close }">
       <UForm :schema="schema" :state="state" class="space-y-6" @submit="onSubmit">
-        <UFormField name="title" label="Meal Plan Title" required>
-          <UInput v-model="state.title" placeholder="e.g., This Week's Meal Plan" class="w-full" />
+        <UFormField name="title" label="Plan title" required>
+          <UInput
+            v-model="state.title"
+            size="lg"
+            :ui="{ base: 'h-11' }"
+            placeholder="e.g., This Week's Meal Plan"
+            class="w-full"
+          />
         </UFormField>
 
-        <USeparator />
-
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-xs font-semibold uppercase tracking-wider text-muted">Recipes</h3>
+        <div class="border-t border-dashed border-default pt-5 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-display font-normal uppercase leading-none text-xl text-highlighted">
+              Scheduled meals
+            </h3>
 
             <UButton
-              label="Add Entry"
+              label="Add a meal"
               icon="i-lucide-plus"
-              variant="ghost"
+              color="neutral"
+              variant="outline"
               size="sm"
               @click="addEntry"
             />
@@ -207,57 +218,86 @@ function resetForm() {
               :schema="entrySchema"
               nested
             >
-              <div class="grid grid-cols-[1fr_140px_140px_auto] items-start gap-2">
-                <UFormField name="recipeId" class="flex-1">
+              <div
+                class="grid grid-cols-2 items-start gap-2.5 rounded-md border border-default bg-elevated light:bg-cream-50 p-3.5 sm:grid-cols-[minmax(0,2fr)_1fr_1fr_6.5rem_auto]"
+              >
+                <UFormField name="recipeId" label="Recipe" class="col-span-2 min-w-0 sm:col-span-1">
                   <USelectMenu
                     v-model="entry.recipeId"
                     :items="recipeOptions"
                     placeholder="Select recipe"
                     value-key="value"
+                    size="md"
                     class="w-full"
                   />
                 </UFormField>
 
-                <UFormField name="day">
+                <UFormField name="day" label="Day">
                   <USelectMenu
                     v-model="entry.day"
                     :items="days"
                     placeholder="Day"
                     value-key="value"
+                    size="md"
                     class="w-full"
                   />
                 </UFormField>
 
-                <UFormField name="mealType">
+                <UFormField name="mealType" label="Meal">
                   <USelectMenu
                     v-model="entry.mealType"
                     :items="mealTypes"
                     placeholder="Meal"
                     value-key="value"
+                    size="md"
                     class="w-full"
                   />
                 </UFormField>
 
-                <UButton
-                  icon="i-lucide:trash"
-                  variant="ghost"
-                  color="error"
-                  @click="removeEntry(index)"
-                />
+                <UFormField name="quantity" label="Quantity (1×)">
+                  <UInputNumber
+                    :model-value="entry.quantity ?? 1"
+                    :min="1"
+                    :max="10"
+                    :increment="false"
+                    :decrement="false"
+                    size="md"
+                    @update:model-value="
+                      entry.quantity = typeof $event === 'number' ? $event : undefined
+                    "
+                  />
+                </UFormField>
+
+                <UFormField
+                  label="Remove"
+                  :ui="{ label: 'hidden sm:block sm:invisible select-none' }"
+                  class="col-span-2 flex justify-end sm:col-span-1"
+                >
+                  <UButton
+                    icon="i-lucide-trash"
+                    aria-label="Remove meal"
+                    variant="ghost"
+                    color="error"
+                    size="sm"
+                    class="h-8 w-8 justify-center"
+                    @click="removeEntry(index)"
+                  />
+                </UFormField>
               </div>
             </UForm>
           </div>
         </div>
 
-        <USeparator />
-
-        <div class="flex justify-between gap-3">
-          <UButton label="Cancel" color="neutral" variant="subtle" @click="close" />
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-default pt-5"
+        >
+          <UButton label="Cancel" color="neutral" variant="ghost" size="md" @click="close" />
 
           <UButton
             type="submit"
-            :label="isEditing ? 'Save Changes' : 'Create Meal Plan'"
-            icon="i-lucide:calendar"
+            :label="isEditing ? 'Save changes' : 'Create plan'"
+            icon="i-lucide-calendar-check"
+            size="md"
             :loading="loading"
           />
         </div>
