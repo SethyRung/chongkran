@@ -3,7 +3,8 @@ import { h } from "vue";
 import type { TableColumn } from "@nuxt/ui";
 import type { ShoppingListResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Shopping lists · Chongkran admin" });
 
 const toast = useToast();
 
@@ -26,7 +27,7 @@ const {
   data: shoppingListsData,
   pending,
   refresh,
-} = await useFetch("/api/shopping-lists", {
+} = await useFetch("/api/admin/shopping-lists", {
   query: {
     offset,
     limit,
@@ -36,10 +37,7 @@ const {
 const total = computed(() =>
   isSuccessResponse(shoppingListsData.value) ? (shoppingListsData.value.meta?.total ?? 0) : 0,
 );
-const shoppingLists = computed<ShoppingListResponse[]>(() => {
-  const data = shoppingListsData.value?.data;
-  return data ? [data] : [];
-});
+const shoppingLists = computed(() => shoppingListsData.value?.data ?? []);
 
 function resolveOwnerName(list: ShoppingListResponse) {
   if (list.userName) return list.userName;
@@ -77,9 +75,12 @@ async function executeAction() {
   if (!confirmAction.value) return;
 
   try {
-    const res = await $fetch<ApiResponse<string>>(`/api/shopping-lists/${confirmAction.value.id}`, {
-      method: "DELETE",
-    });
+    const res = await $fetch<ApiResponse<string>>(
+      `/api/admin/shopping-lists/${confirmAction.value.id}`,
+      {
+        method: "DELETE",
+      },
+    );
 
     if (res.status.code === ApiResponseCode.Success) {
       toast.add({
@@ -134,8 +135,13 @@ const columns: TableColumn<ShoppingListResponse>[] = [
   },
   {
     accessorKey: "items",
-    header: "Item count",
+    header: "Items",
     cell: ({ row }) => String(row.original.items?.length ?? 0),
+  },
+  {
+    id: "purchased",
+    header: "Purchased",
+    cell: ({ row }) => String((row.original.items ?? []).filter(({ checked }) => checked).length),
   },
   {
     accessorKey: "createdAt",
@@ -170,6 +176,7 @@ const columns: TableColumn<ShoppingListResponse>[] = [
               icon: "i-lucide:ellipsis",
               color: "neutral",
               variant: "ghost",
+              "aria-label": "Shopping list actions",
             }),
         },
       ),
@@ -181,59 +188,56 @@ const columns: TableColumn<ShoppingListResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Shopping Lists">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-      </UDashboardNavbar>
+      <AdminPageHeader
+        title="Shopping"
+        accent="lists"
+        eyebrow="Saved baskets"
+        :total="total"
+        total-label="lists"
+        :loading="pending"
+      />
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="shoppingLists"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:shopping-basket" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No shopping lists found.</p>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="shoppingLists"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:shopping-basket" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No shopping lists found.</p>
+              <UButton
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton label="Delete" color="error" @click="executeAction" />
           </div>
-        </template>
-      </UTable>
-
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton label="Delete" color="error" @click="executeAction" />
-              </div>
-            </template>
-          </UCard>
         </template>
       </UModal>
     </template>

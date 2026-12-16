@@ -3,7 +3,8 @@ import { h } from "vue";
 import type { TableColumn } from "@nuxt/ui";
 import type { AuthorRequestResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Author requests · Chongkran admin" });
 
 const toast = useToast();
 
@@ -16,12 +17,12 @@ const limitOptions = [
   { label: "100", value: 100 },
 ];
 
-watch(limit, () => {
-  page.value = 1;
-});
-
 const offset = computed(() => (page.value - 1) * limit.value);
 const statusFilter = ref("all");
+
+watch([limit, statusFilter], () => {
+  page.value = 1;
+});
 
 const statusFilterOptions = [
   { label: "All", value: "all" },
@@ -184,75 +185,80 @@ const columns: TableColumn<AuthorRequestResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Author Requests">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-      </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <template #right>
+      <AdminPageHeader
+        title="Author"
+        accent="requests"
+        eyebrow="Creator applications"
+        :total="total"
+        total-label="requests"
+        :loading="pending"
+      >
+        <template #toolbar>
           <USelectMenu
             v-model="statusFilter"
             value-key="value"
             :items="statusFilterOptions"
             placeholder="Filter status"
-            class="w-40"
+            size="md"
+            class="w-44"
           />
         </template>
-      </UDashboardToolbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="requests"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:user-check" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No author requests found.</p>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="requests"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:user-check" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No author requests found.</p>
+              <UButton
+                v-if="statusFilter !== 'all'"
+                label="Show all requests"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="statusFilter = 'all'"
+              />
+              <UButton
+                v-else
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton
+              :label="confirmAction?.action === 'approve' ? 'Approve' : 'Reject'"
+              :color="confirmAction?.action === 'approve' ? 'success' : 'error'"
+              @click="executeAction"
+            />
           </div>
-        </template>
-      </UTable>
-
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton
-                  :label="confirmAction?.action === 'approve' ? 'Approve' : 'Reject'"
-                  :color="confirmAction?.action === 'approve' ? 'success' : 'error'"
-                  @click="executeAction"
-                />
-              </div>
-            </template>
-          </UCard>
         </template>
       </UModal>
     </template>

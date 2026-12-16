@@ -3,7 +3,8 @@ import { h } from "vue";
 import type { TableColumn } from "@nuxt/ui";
 import type { MealPlanResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Meal plans · Chongkran admin" });
 
 const toast = useToast();
 
@@ -26,7 +27,7 @@ const {
   data: mealPlansData,
   pending,
   refresh,
-} = await useFetch("/api/meal-plans", {
+} = await useFetch("/api/admin/meal-plans", {
   query: {
     offset,
     limit,
@@ -74,9 +75,12 @@ async function executeAction() {
   if (!confirmAction.value) return;
 
   try {
-    const res = await $fetch<ApiResponse<string>>(`/api/meal-plans/${confirmAction.value.id}`, {
-      method: "DELETE",
-    });
+    const res = await $fetch<ApiResponse<string>>(
+      `/api/admin/meal-plans/${confirmAction.value.id}`,
+      {
+        method: "DELETE",
+      },
+    );
 
     if (res.status.code === ApiResponseCode.Success) {
       toast.add({
@@ -170,6 +174,7 @@ const columns: TableColumn<MealPlanResponse>[] = [
               icon: "i-lucide:ellipsis",
               color: "neutral",
               variant: "ghost",
+              "aria-label": "Meal plan actions",
             }),
         },
       ),
@@ -181,59 +186,56 @@ const columns: TableColumn<MealPlanResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Meal Plans">
-        <template #leading>
-          <UDashboardSidebarCollapse />
-        </template>
-      </UDashboardNavbar>
+      <AdminPageHeader
+        title="Meal"
+        accent="plans"
+        eyebrow="User schedules"
+        :total="total"
+        total-label="plans"
+        :loading="pending"
+      />
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="mealPlans"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:calendar" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No meal plans found.</p>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="mealPlans"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:calendar" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No meal plans found.</p>
+              <UButton
+                label="Refresh"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="refresh()"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton label="Delete" color="error" @click="executeAction" />
           </div>
-        </template>
-      </UTable>
-
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton label="Delete" color="error" @click="executeAction" />
-              </div>
-            </template>
-          </UCard>
         </template>
       </UModal>
     </template>

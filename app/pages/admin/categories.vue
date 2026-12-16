@@ -5,7 +5,8 @@ import type { FormSubmitEvent } from "@nuxt/ui";
 import { z } from "zod";
 import type { CategoryResponse } from "#shared/types";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Categories · Chongkran admin" });
 
 const toast = useToast();
 const categoryForm = useTemplateRef("categoryForm");
@@ -227,7 +228,12 @@ const columns: TableColumn<CategoryResponse>[] = [
         },
         {
           default: () =>
-            h(UButton, { icon: "i-lucide:ellipsis", color: "neutral", variant: "ghost" }),
+            h(UButton, {
+              icon: "i-lucide:ellipsis",
+              color: "neutral",
+              variant: "ghost",
+              "aria-label": "Category actions",
+            }),
         },
       ),
     meta: { class: { td: "w-10" } },
@@ -238,115 +244,108 @@ const columns: TableColumn<CategoryResponse>[] = [
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Category Management">
-        <template #leading>
-          <UDashboardSidebarCollapse />
+      <AdminPageHeader
+        title="Categories"
+        eyebrow="Recipe taxonomy"
+        :total="total"
+        total-label="categories"
+        :loading="pending"
+      >
+        <template #actions>
+          <UButton
+            label="New category"
+            icon="i-lucide:plus"
+            color="primary"
+            size="sm"
+            class="font-semibold text-ink-950"
+            @click="openCreateModal"
+          />
         </template>
-      </UDashboardNavbar>
-
-      <UDashboardToolbar>
-        <template #right>
-          <UButton label="New Category" icon="i-lucide:plus" @click="openCreateModal" />
-        </template>
-      </UDashboardToolbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
-      <UTable
-        ref="table"
-        v-model:column-filters="columnFilters"
-        :data="categories"
-        :columns="columns"
-        :loading="pending"
+      <AdminTableCard
+        v-model:page="page"
+        v-model:limit="limit"
+        :total="total"
+        :limit-options="limitOptions"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-3">
-            <UIcon name="i-lucide:tag" class="size-10 text-muted" />
-            <p class="text-sm text-muted">No categories found.</p>
+        <UTable
+          ref="table"
+          v-model:column-filters="columnFilters"
+          :data="categories"
+          :columns="columns"
+          :loading="pending"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-3">
+              <UIcon name="i-lucide:tag" class="size-10 text-muted" />
+              <p class="text-sm text-muted">No categories found.</p>
+              <UButton
+                label="New category"
+                icon="i-lucide:plus"
+                color="neutral"
+                variant="outline"
+                size="sm"
+                @click="openCreateModal"
+              />
+            </div>
+          </template>
+        </UTable>
+      </AdminTableCard>
+
+      <USlideover
+        v-model:open="formModal"
+        :title="editingCategory ? 'Edit category' : 'New category'"
+      >
+        <template #body>
+          <UForm
+            ref="categoryForm"
+            :schema="schema"
+            :state="state"
+            class="space-y-4"
+            @submit="onFormSubmit"
+          >
+            <UFormField name="name" label="Name" required>
+              <UInput v-model="state.name" placeholder="Category name" class="w-full" />
+            </UFormField>
+
+            <UFormField name="description" label="Description">
+              <UTextarea
+                v-model="state.description"
+                placeholder="Optional description..."
+                :rows="3"
+                class="w-full"
+              />
+            </UFormField>
+          </UForm>
+        </template>
+
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="formModal = false" />
+            <UButton
+              :label="editingCategory ? 'Save changes' : 'Create category'"
+              icon="i-lucide:check"
+              class="font-semibold text-ink-950"
+              :loading="formLoading"
+              @click="onCategorySaveClick"
+            />
           </div>
         </template>
-      </UTable>
+      </USlideover>
 
-      <div class="w-full flex justify-between items-center">
-        <div>
-          <span>item: </span>
-          <USelect v-model="limit" :items="limitOptions" />
-        </div>
-
-        <UPagination v-model:page="page" :total="total" :items-per-page="limit" />
-      </div>
-
-      <UModal v-model:open="formModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">
-                {{ editingCategory ? "Edit Category" : "New Category" }}
-              </h3>
-            </template>
-
-            <UForm
-              ref="categoryForm"
-              :schema="schema"
-              :state="state"
-              class="space-y-4"
-              @submit="onFormSubmit"
-            >
-              <UFormField name="name" label="Name" required>
-                <UInput v-model="state.name" placeholder="Category name" class="w-full" />
-              </UFormField>
-
-              <UFormField name="description" label="Description">
-                <UTextarea
-                  v-model="state.description"
-                  placeholder="Optional description..."
-                  :rows="3"
-                  class="w-full"
-                />
-              </UFormField>
-            </UForm>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="formModal = false"
-                />
-                <UButton
-                  :label="editingCategory ? 'Save Changes' : 'Create Category'"
-                  icon="i-lucide:check"
-                  :loading="formLoading"
-                  @click="onCategorySaveClick"
-                />
-              </div>
-            </template>
-          </UCard>
-        </template>
-      </UModal>
-
-      <UModal v-model:open="confirmModal">
-        <template #content>
-          <UCard>
-            <template #header>
-              <h3 class="font-semibold">Confirm Action</h3>
-            </template>
-
-            <p class="text-muted">{{ confirmAction?.label }}</p>
-
-            <template #footer>
-              <div class="flex justify-end gap-3">
-                <UButton
-                  label="Cancel"
-                  color="neutral"
-                  variant="ghost"
-                  @click="confirmModal = false"
-                />
-                <UButton label="Delete" color="error" @click="executeAction" />
-              </div>
-            </template>
-          </UCard>
+      <UModal
+        v-model:open="confirmModal"
+        title="Confirm action"
+        :description="confirmAction?.label"
+      >
+        <template #footer>
+          <div class="flex w-full justify-end gap-3">
+            <UButton label="Cancel" color="neutral" variant="ghost" @click="confirmModal = false" />
+            <UButton label="Delete" color="error" @click="executeAction" />
+          </div>
         </template>
       </UModal>
     </template>
