@@ -1,84 +1,29 @@
-<script lang="ts">
-import type { ChartOptions, ChartData } from "chart.js";
+<script setup lang="ts">
+import type { ChartProps } from "@nuxt/ui";
 
-type ChartType = "line" | "bar" | "doughnut";
-
-interface AdminChartCardProps {
+defineProps<{
   title: string;
   subtitle?: string;
-  chartData?: ChartData | null;
-  chartOptions?: ChartOptions;
-  chartType?: ChartType;
-  class?: any;
-}
-</script>
-
-<script setup lang="ts">
-import {
-  Chart as ChartJS,
-  Title,
-  Tooltip,
-  Legend,
-  LineElement,
-  PointElement,
-  BarElement,
-  ArcElement,
-  LinearScale,
-  CategoryScale,
-  Filler,
-} from "chart.js";
-import { Line, Bar, Doughnut } from "vue-chartjs";
-
-ChartJS.register(
-  Title,
-  Tooltip,
-  Legend,
-  LineElement,
-  PointElement,
-  BarElement,
-  ArcElement,
-  LinearScale,
-  CategoryScale,
-  Filler,
-);
-
-const props = withDefaults(defineProps<AdminChartCardProps>(), {
-  subtitle: undefined,
-  chartData: undefined,
-  chartOptions: undefined,
-  chartType: "line",
-  class: "h-64",
-});
-
-const chartComponents: Record<ChartType, any> = { line: Line, bar: Bar, doughnut: Doughnut };
-
-const ChartComponent = computed(() => chartComponents[props.chartType]);
+  loading?: boolean;
+  chart?: ChartProps;
+}>();
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <div>
-        <h3 class="font-semibold">{{ title }}</h3>
-        <p v-if="subtitle" class="text-sm text-muted">{{ subtitle }}</p>
-      </div>
-    </template>
-
-    <div :class="props.class">
-      <ClientOnly>
-        <component
-          :is="ChartComponent"
-          v-if="chartData"
-          :data="chartData"
-          :options="chartOptions"
-          class="h-full w-full"
-        />
-        <template #fallback>
-          <div class="h-full flex items-center justify-center text-sm text-muted">
-            Loading chart...
-          </div>
-        </template>
+  <AdminSectionCard :title="title" :subtitle="subtitle" padded>
+    <USkeleton v-if="loading" class="h-48" />
+    <slot v-else>
+      <ClientOnly v-if="chart?.data?.length">
+        <UChart v-bind="chart" :height="200" />
+        <template #fallback><USkeleton class="h-50" /></template>
       </ClientOnly>
-    </div>
-  </UCard>
+      <UEmpty
+        v-else
+        title="No data for this period"
+        description="Try selecting a wider time range above."
+        icon="i-lucide-chart-no-axes-column"
+        class="min-h-50"
+      />
+    </slot>
+  </AdminSectionCard>
 </template>

@@ -1,131 +1,72 @@
 <script setup lang="ts">
-import type { ChartOptions } from "chart.js";
-import type { AdminDailyCount, AdminRoleCount } from "#shared/types";
+import type { ChartProps } from "@nuxt/ui";
 
-definePageMeta({ layout: "admin" });
+definePageMeta({ layout: "admin", pageTransition: false });
+useSeoMeta({ title: "Dashboard · Chongkran admin" });
 
 const toast = useToast();
-
 const { data: stats, pending, refresh } = await useFetch("/api/admin/stats");
+const period = ref(14);
+const periods = [
+  { label: "Last 7 days", value: 7 },
+  { label: "Last 14 days", value: 14 },
+  { label: "Last 30 days", value: 30 },
+];
+const colors = ["var(--ui-chart-1)", "var(--ui-chart-2)", "var(--ui-chart-4)"];
 
-const lineOptions = (legend = false): ChartOptions => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  scales: {
-    y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "rgba(150,150,150,0.15)" } },
-    x: { grid: { display: false } },
-  },
-  plugins: { legend: { display: legend } },
+const trends = computed(() => {
+  if (!stats.value?.data) return [];
+  const usersByDate = new Map(
+    stats.value.data.userTrendSeries.map(({ date, count }) => [date.slice(0, 10), count]),
+  );
+  const recipesByDate = new Map(
+    stats.value.data.recipeTrendSeries.map(({ date, count }) => [date.slice(0, 10), count]),
+  );
+  const today = new Date();
+  today.setUTCHours(0, 0, 0, 0);
+  return Array.from({ length: period.value }, (_, index) => {
+    const date = new Date(today);
+    date.setUTCDate(date.getUTCDate() - period.value + index + 1);
+    const key = date.toISOString().slice(0, 10);
+    return {
+      day: formatMonthDay(key),
+      Recipes: recipesByDate.get(key) ?? 0,
+      Users: usersByDate.get(key) ?? 0,
+    };
+  });
 });
 
-const barOptions = (): ChartOptions => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  scales: {
-    y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: "rgba(150,150,150,0.15)" } },
-    x: { grid: { display: false }, ticks: { maxRotation: 45, minRotation: 0 } },
-  },
-});
+const recipeTrend = computed<ChartProps>(() => ({
+  type: "area",
+  index: "day",
+  data: trends.value,
+  categories: ["Recipes"],
+  colors,
+  xAxis: period.value <= 14,
+}));
 
-const doughnutOptions = (): ChartOptions => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: {
-    legend: { position: "bottom" as const, labels: { color: "rgba(150,150,150,0.6)" } },
-  },
-});
+const roleChart = computed<ChartProps>(() => ({
+  type: "donut",
+  data:
+    stats.value?.data?.usersByRole.map(({ role, count }) => ({
+      role: role[0]?.toUpperCase() + role.slice(1),
+      count,
+    })) ?? [],
+  index: "role",
+  categories: ["count"],
+  colors,
+}));
 
-function dailySeriesToChartData(users: AdminDailyCount[], recipes: AdminDailyCount[]) {
-  const labels = users.map((d) => formatMonthDay(d.date));
+const trendChart = computed<ChartProps>(() => ({
+  type: "bar",
+  data: trends.value,
+  index: "day",
+  categories: ["Users", "Recipes"],
+  colors,
+  xAxis: period.value <= 14,
+}));
 
-  return {
-    labels,
-    datasets: [
-      {
-        label: "Users",
-        data: users.map((d) => d.count),
-        borderColor: "#eab308",
-        borderWidth: 2,
-        tension: 0.3,
-      },
-      {
-        label: "Recipes",
-        data: recipes.map((d) => d.count),
-        borderColor: "#22c55e",
-        borderWidth: 2,
-        tension: 0.3,
-      },
-    ],
-  };
-}
-
-function singleSeriesToChartData(series: AdminDailyCount[]) {
-  const labels = series.map((d) => formatMonthDay(d.date));
-
-  return {
-    labels,
-    datasets: [
-      {
-        label: "Recipes",
-        data: series.map((d) => d.count),
-        borderColor: "#eab308",
-        borderWidth: 2,
-        tension: 0.3,
-      },
-    ],
-  };
-}
-
-const recipesOverTimeChartData = computed(() => {
-  const s = stats.value?.data;
-  if (!s?.recipeTrendSeries) return null;
-  const last14 = s.recipeTrendSeries.slice(-14);
-  return singleSeriesToChartData(last14);
-});
-
-const usersByRoleChartData = computed(() => {
-  const s = stats.value?.data;
-  if (!s?.usersByRole) return null;
-  const roleData = s.usersByRole as AdminRoleCount[];
-  return {
-    labels: roleData.map((r) => r.role.charAt(0).toUpperCase() + r.role.slice(1)),
-    datasets: [
-      {
-        data: roleData.map((r) => r.count),
-        backgroundColor: ["#eab308", "#f97316", "#22c55e"],
-        borderWidth: 0,
-      },
-    ],
-  };
-});
-
-const trendChartData = computed(() => {
-  const s = stats.value?.data;
-  if (!s?.userTrendSeries || !s?.recipeTrendSeries) return null;
-  return dailySeriesToChartData(s.userTrendSeries, s.recipeTrendSeries);
-});
-
-const popularRecipesChartData = computed(() => {
-  const s = stats.value?.data;
-  if (!s?.popularRecipes) return null;
-  return {
-    labels: s.popularRecipes.map((r) => r.title),
-    datasets: [
-      {
-        label: "Views",
-        data: s.popularRecipes.map((r) => r.views),
-        backgroundColor: "#eab308",
-        borderRadius: 6,
-      },
-      {
-        label: "Likes",
-        data: s.popularRecipes.map((r) => r.likes),
-        backgroundColor: "#22c55e",
-        borderRadius: 6,
-      },
-    ],
-  };
-});
+const mostViewed = computed(() => stats.value?.data?.popularRecipes[0]?.views ?? 0);
 
 async function updateRecipeStatus(id: string, status: "approved" | "rejected") {
   try {
@@ -195,50 +136,55 @@ async function handleAuthorRequest(id: string, action: "approve" | "reject") {
 <template>
   <UDashboardPanel>
     <template #header>
-      <UDashboardNavbar title="Dashboard">
-        <template #leading>
-          <UDashboardSidebarCollapse />
+      <AdminPageHeader title="Admin" accent="dashboard" eyebrow="Overview">
+        <template #actions>
+          <USelect v-model="period" :items="periods" size="sm" aria-label="Time period" />
         </template>
-      </UDashboardNavbar>
+      </AdminPageHeader>
     </template>
 
     <template #body>
       <div class="space-y-6">
         <AdminStats :stats="stats?.data ?? undefined" :loading="pending" />
 
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <AdminChartCard
-            title="Recipes created over time"
-            subtitle="Last 14 days"
-            :chart-data="recipesOverTimeChartData"
-            :chart-options="lineOptions()"
-          />
-
-          <AdminChartCard
-            title="Users by role"
-            subtitle="Distribution of current roles"
-            :chart-data="usersByRoleChartData"
-            :chart-options="doughnutOptions()"
-            chart-type="doughnut"
-          />
+        <div class="grid gap-4 xl:grid-cols-2">
+          <AdminChartCard title="Recipes over time" :loading="pending" :chart="recipeTrend" />
+          <AdminChartCard title="Users by role" :loading="pending" :chart="roleChart" />
+          <AdminChartCard title="New users and recipes" :loading="pending" :chart="trendChart" />
+          <AdminChartCard title="Popular recipes" subtitle="By views" :loading="pending">
+            <ol v-if="stats?.data?.popularRecipes.length" class="space-y-3">
+              <li v-for="recipe in stats.data.popularRecipes" :key="recipe.id" class="space-y-1">
+                <div class="flex items-center justify-between gap-3 text-sm">
+                  <NuxtLink
+                    :to="`/recipes/${recipe.id}`"
+                    class="truncate font-semibold hover:underline"
+                    >{{ recipe.title }}</NuxtLink
+                  >
+                  <span class="shrink-0 text-muted"
+                    >{{ recipe.views }} views · {{ recipe.likes }} likes</span
+                  >
+                </div>
+                <UProgress :model-value="recipe.views" :max="mostViewed || 1" />
+              </li>
+            </ol>
+            <UEmpty
+              v-else
+              title="No recipes yet"
+              icon="i-lucide-chef-hat"
+              class="min-h-50"
+              :actions="[
+                {
+                  label: 'Manage recipes',
+                  to: '/admin/recipes',
+                  color: 'neutral',
+                  variant: 'outline',
+                },
+              ]"
+            />
+          </AdminChartCard>
         </div>
 
-        <AdminChartCard
-          title="New users & recipes"
-          subtitle="Last 30 days"
-          :chart-data="trendChartData"
-          :chart-options="lineOptions(true)"
-        />
-
-        <AdminChartCard
-          title="Most popular recipes"
-          subtitle="Top recipes by views and likes"
-          chart-type="bar"
-          :chart-data="popularRecipesChartData"
-          :chart-options="barOptions()"
-        />
-
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="grid gap-4 xl:grid-cols-3">
           <AdminPendingRecipes
             :recipes="stats?.data?.recentPendingRecipes"
             @update-status="updateRecipeStatus"
@@ -248,9 +194,8 @@ async function handleAuthorRequest(id: string, action: "approve" | "reject") {
             :requests="stats?.data?.recentPendingAuthorRequests"
             @handle-request="handleAuthorRequest"
           />
+          <AdminRecentActivity :items="stats?.data?.recentActivity" />
         </div>
-
-        <AdminRecentActivity :items="stats?.data?.recentActivity" />
       </div>
     </template>
   </UDashboardPanel>

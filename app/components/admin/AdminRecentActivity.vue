@@ -19,37 +19,36 @@ const iconMap: Record<string, string> = {
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <div>
-        <h3 class="font-semibold">Recent Activity</h3>
-        <p class="text-sm text-muted">Latest signups, recipes, and reviews</p>
-      </div>
-    </template>
-
-    <div v-if="items?.length" class="space-y-3">
+  <AdminSectionCard title="Recent activity" subtitle="Latest signups, recipes, and reviews">
+    <div v-if="items?.length" class="divide-y divide-default">
       <div
         v-for="(item, index) in items"
         :key="`${item.type}-${index}`"
-        class="flex items-center gap-3 p-3 rounded-lg bg-elevated/50"
+        class="flex items-center gap-3 px-5 py-3.5 motion-safe:transition-colors hover:bg-muted/40"
       >
-        <UIcon :name="iconMap[item.type] ?? 'i-lucide:activity'" class="size-4 text-primary" />
+        <UIcon
+          :name="iconMap[item.type] ?? 'i-lucide:activity'"
+          class="size-4 shrink-0 text-primary light:text-primary-800"
+        />
 
-        <div class="flex-1 min-w-0">
-          <p class="truncate text-sm font-medium">{{ item.description }}</p>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-medium text-default">{{ item.description }}</p>
         </div>
 
-        <span class="text-xs text-muted">{{ formatDate(item.timestamp) }}</span>
+        <span class="shrink-0 text-xs text-muted tabular-nums">
+          {{ formatDate(item.timestamp) }}
+        </span>
       </div>
     </div>
 
-    <UAlert
-      v-else
-      icon="i-lucide-check-circle"
-      title="No recent activity"
-      description="New events will show up here."
-      color="neutral"
-      variant="subtle"
-    />
-  </UCard>
+    <div v-else class="p-5">
+      <div
+        class="flex flex-col items-center gap-1.5 rounded-md border border-dashed border-default p-6 text-center"
+      >
+        <UIcon name="i-lucide:activity" class="size-6 text-muted" />
+        <p class="text-sm font-medium text-default">No recent activity</p>
+        <p class="text-xs text-muted">New events will show up here.</p>
+      </div>
+    </div>
+  </AdminSectionCard>
 </template>

@@ -19,41 +19,29 @@ const emit = defineEmits<AdminPendingRecipesEmits>();
 </script>
 
 <template>
-  <UCard>
-    <template #header>
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="font-semibold">Pending Recipes</h3>
-          <p class="text-sm text-muted">Recipes awaiting review</p>
-        </div>
-
-        <UButton
-          to="/admin/recipes"
-          label="View All"
-          variant="subtle"
-          trailing-icon="i-lucide:arrow-right"
-          size="sm"
-        />
-      </div>
-    </template>
-
-    <div v-if="recipes?.length" class="space-y-3">
+  <AdminSectionCard
+    title="Pending recipes"
+    subtitle="Recipes awaiting review"
+    action-to="/admin/recipes"
+    action-label="View all"
+  >
+    <div v-if="recipes?.length" class="divide-y divide-default">
       <div
         v-for="recipe in recipes"
         :key="recipe.id"
-        class="flex items-center gap-3 p-3 rounded-lg bg-elevated/50"
+        class="flex items-center gap-3 px-5 py-3.5 motion-safe:transition-colors hover:bg-muted/40"
       >
         <UAvatar :src="recipe.image" :alt="recipe.title" size="sm" icon="i-lucide:image" />
 
-        <div class="flex-1 min-w-0">
-          <p class="truncate text-sm font-medium">{{ recipe.title }}</p>
+        <div class="min-w-0 flex-1">
+          <p class="truncate text-sm font-semibold text-default">{{ recipe.title }}</p>
           <p class="text-xs text-muted">
             {{ recipe.authorName }} &middot;
             {{ formatDate(recipe.createdAt) }}
           </p>
         </div>
 
-        <div class="flex gap-1 shrink-0">
+        <div class="flex shrink-0 gap-1">
           <UButton
             label="Approve"
             size="xs"
@@ -72,13 +60,14 @@ const emit = defineEmits<AdminPendingRecipesEmits>();
       </div>
     </div>
 
-    <UAlert
-      v-else
-      icon="i-lucide-check-circle"
-      title="All caught up!"
-      description="No pending recipes to review."
-      color="success"
-      variant="subtle"
-    />
-  </UCard>
+    <div v-else class="p-5">
+      <div
+        class="flex flex-col items-center gap-1.5 rounded-md border border-dashed border-default p-6 text-center"
+      >
+        <UIcon name="i-lucide:check-circle" class="size-6 text-success" />
+        <p class="text-sm font-medium text-default">All caught up!</p>
+        <p class="text-xs text-muted">No pending recipes to review.</p>
+      </div>
+    </div>
+  </AdminSectionCard>
 </template>
