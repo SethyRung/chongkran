@@ -34,6 +34,14 @@ export default defineNuxtConfig({
   },
 
   hub: {
+    blob:
+      process.env.BLOB_DRIVER === "cloudflare-r2"
+        ? {
+            driver: "cloudflare-r2",
+            bucketName: process.env.BLOB_BUCKET_NAME,
+            binding: process.env.BLOB_BINDING || "BLOB",
+          }
+        : { driver: "fs", dir: process.env.BLOB_DIR || ".data/uploads" },
     db: {
       dialect: "postgresql",
       driver: process.env.DATABASE_DRIVER as any,
@@ -63,6 +71,9 @@ export default defineNuxtConfig({
   },
 
   nitro: {
+    alias: {
+      "@react-email/render": "unenv/mock/empty",
+    },
     experimental: {
       tasks: true,
     },

@@ -1,5 +1,3 @@
-export const localUploadDirectory = ".data/uploads";
-
 export const uploadContentTypes: Record<string, string> = {
   png: "image/png",
   jpg: "image/jpeg",

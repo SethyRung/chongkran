@@ -26,7 +26,7 @@
 
 ## Storage and compatibility
 
-- Development uploads persist in ignored `.data/uploads` and are served only in development. Production uses a public Vercel Blob store via `BLOB_READ_WRITE_TOKEN`; valid storage credentials remain necessary.
+- NuxtHub Blob stores development uploads in ignored `.data/uploads` and uses Cloudflare R2 when configured for production. The upload route serves images in both environments.
 - Uploads validate image signatures and a 2 MB limit. PNG, JPEG, GIF and WebP are supported; SVG is excluded. Failure is actionable and does not discard the recipe.
 - Email delivery still requires working Resend configuration; a successful build does not verify delivery.
 - Optional quantities, recipe sources and allocation metadata live in existing JSON columns. Existing records remain readable; no SQL schema migration is required.

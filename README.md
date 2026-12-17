@@ -1,6 +1,6 @@
 # Chongkran
 
-A recipe web application for browsing, creating, and sharing recipes. Built as a single full-stack [Nuxt 4](https://nuxt.com) deployment: Nitro server routes replace the previous NestJS proxy layer, Postgres + Drizzle replace MongoDB + Mongoose, Better-Auth replaces JWT cookies, and Vercel Blob replaces Cloudinary.
+A recipe web application for browsing, creating, and sharing recipes. Built as a single full-stack [Nuxt 4](https://nuxt.com) deployment: Nitro server routes replace the previous NestJS proxy layer, Postgres + Drizzle replace MongoDB + Mongoose, Better-Auth replaces JWT cookies, and NuxtHub Blob replaces Cloudinary.
 
 ## Features
 
@@ -28,9 +28,9 @@ A recipe web application for browsing, creating, and sharing recipes. Built as a
 | ORM             | Drizzle ORM (schema-first; migrations via `bun db:generate`) |
 | Auth            | Better-Auth with email verification + admin plugin           |
 | Session storage | Postgres `session` table (Better-Auth)                       |
-| File uploads    | Vercel Blob                                                  |
+| File uploads    | NuxtHub Blob (local filesystem or Cloudflare R2)             |
 | Email           | Resend (verification + password reset)                       |
-| Deployment      | Vercel                                                       |
+| Deployment      | Cloudflare Workers                                           |
 
 ## Installation
 
@@ -38,7 +38,6 @@ A recipe web application for browsing, creating, and sharing recipes. Built as a
 
 - [Bun](https://bun.sh) 1.1 or later (primary package manager)
 - Docker and Docker Compose (for local Postgres)
-- A Vercel account (only required for blob uploads in production; locally any token works)
 
 ### Steps
 
@@ -171,7 +170,7 @@ chongkran/
       users/                  CRUD + authors + author-requests (14 handlers)
       meal-plans/             CRUD (5 handlers)
       shopping-lists/         One list per user (4 handlers)
-      upload/                 Vercel Blob upload
+      upload/                 Image upload and serving
       admin/                  stats.get.ts
       stats.get.ts            Public homepage counts (recipes, categories, authors)
     db/
@@ -222,19 +221,18 @@ chongkran/
 
 ## File Uploads
 
-- **Vercel Blob** (`@vercel/blob`) handles recipe image uploads.
-- **Endpoint**: `POST /api/upload` (multipart) returns `{ public_id, url }`.
-- **Token**: `BLOB_READ_WRITE_TOKEN` from env. Production requires a real Vercel Blob token; locally any non-empty value works.
+- NuxtHub Blob stores recipe images and profile avatars in `.data/uploads` by default. Set `BLOB_DIR` to use a different local directory.
+- `POST /api/upload` accepts a multipart image and returns `{ public_id, url }`. Images are served publicly by `GET /api/upload/:file`.
 
 ## Deployment
 
 ### Build
 
 ```sh
-bun predeploy
+NITRO_PRESET=cloudflare-module bun predeploy
 ```
 
-This runs migrations against the production database, then builds the Nuxt app. Deploy the `.output` directory to Vercel or any Nitro-compatible host.
+This runs migrations against the production database, then builds the Cloudflare Worker. Create an R2 bucket and set the blob variables below in the build environment. NuxtHub includes the R2 binding in the generated Wrangler config.
 
 ### Required Environment Variables
 
@@ -245,7 +243,9 @@ This runs migrations against the production database, then builds the Nuxt app. 
 | `NUXT_PUBLIC_SITE_URL`    | `https://your-domain.com`                         |
 | `NUXT_RESEND_API_KEY`     | Resend API key (verified domain required)         |
 | `NUXT_RESEND_FROM_EMAIL`  | `Chongkran <noreply@your-domain.com>`             |
-| `BLOB_READ_WRITE_TOKEN`   | Vercel Blob token                                 |
+| `BLOB_DRIVER`             | `cloudflare-r2`                                   |
+| `BLOB_BUCKET_NAME`        | R2 bucket name                                    |
+| `BLOB_BINDING`            | Optional R2 binding name, defaults to `BLOB`      |
 
 ## License
 
